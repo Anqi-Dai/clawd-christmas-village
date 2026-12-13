@@ -1,4 +1,4 @@
-// Clawd: an angular, boxy rust-orange robot with a cube-ish head, dot eyes,
+// Toasty: an angular, boxy rust-orange robot with a cube-ish head, dot eyes,
 // a small smile and segmented blocky limbs with dark joints.
 import * as THREE from 'three';
 import { P, mat, glow, rbox, mesh, at } from './palette.js';
@@ -15,7 +15,7 @@ function limb(len, w, color, jointColor) {
   return { upper, lower };
 }
 
-export function createClawd(color = P.clawd) {
+export function createToasty(color = P.toasty) {
   const root = new THREE.Group();
   const body = at(new THREE.Group(), 0, 0.88, 0); // hips
   root.add(body);
