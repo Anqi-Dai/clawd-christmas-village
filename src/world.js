@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { P, mat, glow, rbox, mesh, at, sign, logTexture } from './palette.js';
 import { ITEMS, giftBox } from './items.js';
 import { buildForest as forest } from './trees.js';
+import { buildBonfire, buildStage } from './campfire.js';
 import { createBarista, createClawd, setAccessory } from './clawd.js';
 
 // Deterministic random so the village looks the same every load.
@@ -33,6 +34,7 @@ export const LAYOUT = {
   carousel: new THREE.Vector3(-22, 0, 22),
   lake: new THREE.Vector3(0, 0, 52), lakeR: 17,
   zipStart: new THREE.Vector3(46, 0, -34), zipEnd: new THREE.Vector3(40, 0, 30),
+  bonfire: new THREE.Vector3(17, 0, -25), stage: new THREE.Vector3(17, 0, -39),
 };
 
 export function terrainY(x, z) {
@@ -78,6 +80,8 @@ export function buildWorld(scene) {
   buildHouses(scene, W, col);
   buildLampsAndLights(scene, W, col);
   buildFriends(scene, W);
+  buildBonfire(scene, W, col, LAYOUT.bonfire);
+  buildStage(scene, W, col, LAYOUT.stage);
   buildDetails(scene, W, col);
   return W;
 }
@@ -129,7 +133,8 @@ export function pine(h = 6, snowy = true) {
 function buildForest(scene, W, col) {
   const avoid = Object.values(LAYOUT).filter(v => v.isVector3);
   const O = new THREE.Vector3();
-  const paths = [LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.lake, LAYOUT.zipStart, LAYOUT.zipEnd].map(t => [O, t]);
+  const paths = [LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.lake, LAYOUT.zipStart, LAYOUT.zipEnd, LAYOUT.bonfire].map(t => [O, t]);
+  paths.push([LAYOUT.bonfire, LAYOUT.stage]);
   paths.push([LAYOUT.zipStart, LAYOUT.zipEnd]); // keep the zip line's flight path clear
   W.treeCount = forest(scene, { rand, terrainY, avoid, lake: LAYOUT.lake, lakeR: LAYOUT.lakeR, col, paths });
 }
@@ -564,10 +569,10 @@ function buildFriends(scene, W) {
 function buildDetails(scene, W, col) {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
   const near = (x, z, list, d) => list.some(v => Math.hypot(v.x - x, v.z - z) < d);
-  const keepClear = [LAYOUT.tree, LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.zipStart, LAYOUT.zipEnd];
+  const keepClear = [LAYOUT.tree, LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.zipStart, LAYOUT.zipEnd, LAYOUT.bonfire, LAYOUT.stage];
 
   // Cobblestone paths from the plaza to every attraction
-  const targets = [LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.lake, LAYOUT.zipStart];
+  const targets = [LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.lake, LAYOUT.zipStart, LAYOUT.bonfire];
   const stones = [];
   for (const t of targets) {
     const dir = new THREE.Vector3(t.x, 0, t.z); const len = dir.length(); dir.normalize();

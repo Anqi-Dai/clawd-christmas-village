@@ -9,6 +9,7 @@ import { P, mat, rbox, mesh, at } from './palette.js';
 import { createClawd, setAccessory, setSkates, holdItem, ACCESSORIES } from './clawd.js';
 import { buildWorld, LAYOUT } from './world.js';
 import { ITEMS, giftBox } from './items.js';
+import { createBand } from './band.js';
 
 // ---------- Renderer / scene ----------
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -205,7 +206,7 @@ addEventListener('resize', () => {
 // ---------- Background music ----------
 // Looping track at public/audio/bgm.mp3. Starts on the first tap/click/key (browsers block autoplay).
 // Two players crossfade over the last few seconds so the loop has no gap or hard cut.
-const MUSIC_VOL = 0.45, XFADE = 3;
+let MUSIC_VOL = 0.45; const XFADE = 3;
 const tracks = [new Audio('./audio/bgm.mp3'), new Audio('./audio/bgm.mp3')];
 tracks.forEach(t => { t.preload = 'auto'; t.volume = 0; });
 let cur = 0, musicOn = false, musicMuted = false;
@@ -214,7 +215,8 @@ const muteBtn = document.getElementById('mute');
 const syncMute = () => { muteBtn.textContent = musicMuted ? '🔇' : '🔊'; muteBtn.title = musicMuted ? 'Unmute music' : 'Mute music'; tracks.forEach(t => t.muted = musicMuted); };
 syncMute();
 tracks[0].addEventListener('error', () => muteBtn.classList.add('hidden')); // no track
-const startMusic = () => { if (musicOn || musicMuted) return; musicOn = true; tracks[cur].currentTime = 0; tracks[cur].play().catch(() => { musicOn = false; }); };
+const band = createBand();
+const startMusic = () => { band.start(); if (musicOn || musicMuted) return; musicOn = true; tracks[cur].currentTime = 0; tracks[cur].play().catch(() => { musicOn = false; }); };
 function updateMusic() {
   if (!musicOn) return;
   const a = tracks[cur], b = tracks[1 - cur], d = a.duration;
@@ -279,9 +281,11 @@ function findNearest() {
 }
 function interact() {
   if (player.mode === 'carousel') return leaveCarousel();
+  if (player.mode === 'sit') return standUp();
+  if (player.mode === 'dance') { player.mode = 'walk'; return; }
   if (player.mode === 'booth') return exitBooth();
   if (player.mode !== 'walk' || !nearest) return;
-  ({ sack: toggleSanta, cafe: openCafe, closet: openWardrobe, booth: enterBooth, carousel: rideCarousel, zip: rideZip })[nearest.id]?.();
+  ({ sack: toggleSanta, cafe: openCafe, closet: openWardrobe, booth: enterBooth, carousel: rideCarousel, zip: rideZip, fire: sitByFire, stage: startDance })[nearest.id]?.();
 }
 
 // Santa mode
@@ -383,6 +387,31 @@ function openCafe() {
   });
   p.querySelector('[data-done]').onclick = closePanel;
 }
+
+// Bonfire: sit on a log and toast a marshmallow
+let heldBeforeSit = null;
+function marshmallowStick() {
+  const g = new THREE.Group();
+  const stick = mesh(new THREE.CylinderGeometry(0.02, 0.025, 1.6, 5), P.wood); stick.rotation.x = Math.PI / 2; stick.position.z = 0.8; g.add(stick);
+  const mm = mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.16, 10), 0xfff4e0); mm.rotation.x = Math.PI / 2; mm.position.z = 1.55; g.add(mm);
+  g.userData.mm = mm; return g;
+}
+function sitByFire() {
+  const p = clawd.root.position;
+  const seat = W.fireSeats.slice().sort((a, b) => a.pos.distanceTo(p) - b.pos.distanceTo(p))[0];
+  player.mode = 'sit'; player.vel.set(0, 0, 0); setSkates(clawd, false);
+  clawd.root.position.copy(seat.pos); player.heading = seat.yaw; player.seatAt = clock.elapsedTime;
+  heldBeforeSit = clawd.held; holdItem(clawd, marshmallowStick());
+  toast(`Cozy! 🔥 Toasting a marshmallow… ${IS_TOUCH ? 'Tap ✋' : 'Press <b>E</b>'} to stand up.`);
+}
+function standUp() {
+  const toasted = clock.elapsedTime - player.seatAt > 6;
+  const away = new THREE.Vector3(Math.sin(player.heading), 0, Math.cos(player.heading)).multiplyScalar(-1.3);
+  clawd.root.position.add(away).setY(0); player.mode = 'walk';
+  holdItem(clawd, heldBeforeSit);
+  if (toasted) toast('Perfectly golden marshmallow. Yum! 🍡');
+}
+function startDance() { player.mode = 'dance'; player.vel.set(0, 0, 0); setSkates(clawd, false); toast(`Dance party! 🎶 ${IS_TOUCH ? 'Tap ✋' : 'Press <b>E</b>'} to stop.`); }
 
 // Merry-go-round
 function rideCarousel() {
@@ -615,9 +644,18 @@ function loop() {
   for (const f of W.animated) f(t, dt);
   for (let i = tweens.length - 1; i >= 0; i--) { const tw = tweens[i]; tw.t += dt; const k = Math.min(1, tw.t / tw.dur); tw.fn(k); if (k >= 1) { tweens.splice(i, 1); tw.done?.(); } }
   updateTwinkles(dt);
+  { // live band: louder as Clawd gets closer, panned by where the stage is on screen
+    const sp = LAYOUT.stage, d = Math.hypot(clawd.root.position.x - sp.x, clawd.root.position.z - sp.z);
+    const level = Math.pow(THREE.MathUtils.clamp(1 - (d - 6) / 55, 0, 1), 1.7);
+    const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw)), to = new THREE.Vector3(sp.x - camera.position.x, 0, sp.z - camera.position.z).normalize();
+    if (band.playing) band.update(level, right.dot(to), musicMuted);
+    W.band.beat = band.beat();
+    MUSIC_VOL = 0.45 * (1 - 0.92 * level); // the background track steps aside near the stage
+  }
   updateMusic();
 
   let speed = 0;
+  if (player.mode === 'dance' && (['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].some(k => keys.has(k)) || Math.hypot(joy.x, joy.y) > 0.3)) player.mode = 'walk';
   if (player.mode === 'walk') speed = movePlayer(dt);
   else if (player.mode === 'zip') updateZip(dt);
   if (player.mode !== 'carousel') clawd.root.rotation.y = player.heading;
@@ -625,14 +663,20 @@ function loop() {
   // animation choice
   player.animT -= dt;
   let anim = 'idle', amt = 1;
-  if (player.mode === 'carousel') anim = 'sit';
+  if (player.mode === 'carousel' || player.mode === 'sit') anim = 'sit';
+  else if (player.mode === 'dance') anim = 'dance';
   else if (player.mode === 'zip') anim = 'zip';
   else if (player.mode === 'booth') anim = booth.pose;
   else if (player.animT > 0) anim = player.anim;
   else if (player.mode === 'menu') anim = 'idle';
   else if (player.onIce && (speed > 0.6)) anim = 'skate';
   else if (speed > 0.3) { anim = speed > 7 ? 'run' : 'walk'; amt = Math.min(1, speed / 5); }
-  clawd.pose(anim, t, amt);
+  clawd.pose(anim, anim === 'dance' ? (W.band.beat ?? t * 2) : t, amt);
+  if (player.mode === 'sit' && clawd.held) { // hold the marshmallow out over the fire; it browns over time
+    clawd.arms[1].shoulder.rotation.set(-1.15, 0, 0.05); clawd.arms[1].elbow.rotation.x = -0.15;
+    const k = Math.min(1, (t - player.seatAt) / 6), mm = clawd.held.userData.mm;
+    if (mm) mm.material = mat(new THREE.Color(0xfff4e0).lerp(new THREE.Color(0xc98a3a), k).getHex());
+  }
   if (clawd.held && (anim === 'idle' || anim === 'walk' || anim === 'run')) { clawd.arms[1].shoulder.rotation.set(-0.7, 0, 0.1); clawd.arms[1].elbow.rotation.x = -1.1; }
   const scarf = clawd.slots.neck.children[0]?.userData.tail; if (scarf) scarf.rotation.x = Math.min(1.3, speed * 0.12 + (player.mode === 'zip' ? 1.2 : 0)) + Math.sin(t * 8) * 0.05 * (speed > 1 ? 1 : 0);
 
@@ -642,6 +686,8 @@ function loop() {
   nearest = player.mode === 'walk' ? findNearest() : null;
   const pr = $('prompt');
   const promptText = player.mode === 'carousel' ? (IS_TOUCH ? '✋ Tap to hop off' : '<kbd>E</kbd>Hop off the merry-go-round')
+    : player.mode === 'sit' ? (IS_TOUCH ? '✋ Tap to stand up' : '<kbd>E</kbd>Stand up')
+    : player.mode === 'dance' ? (IS_TOUCH ? '✋ Tap to stop dancing' : '<kbd>E</kbd>Stop dancing')
     : nearest ? `${IS_TOUCH ? '✋ Tap: ' : '<kbd>E</kbd>'}${nearest.id === 'sack' && clawd.outfit.outfit === 'santa' ? 'Take off the Santa suit' : nearest.label}`
     : player.onIce ? '⛸ Skating! Glide with WASD' : '';
   pr.innerHTML = promptText; pr.classList.toggle('hidden', !promptText);

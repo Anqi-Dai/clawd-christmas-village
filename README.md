@@ -57,3 +57,9 @@ Low-poly with chamfered, higher-facet shapes. Palette: rust, emerald, mustard, c
 ## Phone controls
 
 Left stick moves (push all the way to run), drag the scene to look, pinch to zoom. Buttons: ✋ interact, ⤒ jump (snaps a photo in the booth), 🎁 gift, 👗 wardrobe. Tapping the prompt also interacts.
+
+## Bonfire and live band
+- Walk north of the big tree to find the **bonfire** and the **Campfire Stage**.
+- Press **E** at the fire to sit on a log and toast a marshmallow (it browns after a few seconds).
+- The robot band plays live (synthesized in the browser, public-domain carols). It gets louder as Clawd walks closer, pans left/right with the camera, and the background track fades down near the stage.
+- Press **E** in front of the stage to dance. Move or press E again to stop.

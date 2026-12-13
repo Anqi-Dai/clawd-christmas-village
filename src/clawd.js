@@ -139,6 +139,12 @@ export function applyPose(c, name, t, amt = 1) {
     la.shoulder.rotation.set(-1.2, 0, 0.4); la.elbow.rotation.x = -1.4;
     ra.shoulder.rotation.set(0, 0, 0.3); ra.elbow.rotation.x = -0.2;
     rl.hip.rotation.set(0, 0, 0.25); bodyRotZ = 0.08; headRotZ = -0.15; headRotY = 0.2;
+  } else if (name === 'dance') { // t is in beats here
+    const s = Math.sin(t * Math.PI), s2 = Math.sin(t * Math.PI / 2);
+    la.shoulder.rotation.set(0, 0, -0.9 - 1.3 * Math.max(0, s)); ra.shoulder.rotation.set(0, 0, 0.9 + 1.3 * Math.max(0, -s));
+    la.elbow.rotation.x = -0.8; ra.elbow.rotation.x = -0.8;
+    bodyY += Math.abs(s) * 0.08 - 0.04; bodyRotZ = 0.14 * s2; headRotZ = -0.18 * s2; headRotY = 0.2 * s2;
+    ll.knee.rotation.x = rl.knee.rotation.x = Math.abs(s) * 0.35; ll.hip.rotation.x = rl.hip.rotation.x = -Math.abs(s) * 0.2;
   } else if (name === 'give') {
     la.shoulder.rotation.x = -1.3; ra.shoulder.rotation.x = -1.3; la.elbow.rotation.x = 0; ra.elbow.rotation.x = 0;
   } else if (name === 'hold') {
