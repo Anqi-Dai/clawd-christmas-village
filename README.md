@@ -47,3 +47,5 @@ Low-poly with chamfered, higher-facet shapes. Palette: rust, emerald, mustard, c
 - `src/clawd.js`: Clawd model, poses, accessories, baristas
 - `src/items.js`: AI-themed gifts and gift boxes
 - `src/palette.js`: palette and geometry helpers
+
+

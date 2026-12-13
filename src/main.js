@@ -11,17 +11,19 @@ import { buildWorld, LAYOUT } from './world.js';
 import { ITEMS, giftBox } from './items.js';
 
 // ---------- Renderer / scene ----------
+const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+if (IS_TOUCH) document.body.classList.add('touch');
 const renderer = new THREE.WebGLRenderer({ antialias: true });
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setPixelRatio(Math.min(devicePixelRatio, IS_TOUCH ? 1.5 : 2));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.92;
+renderer.toneMappingExposure = 0.95;
 document.getElementById('app').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const FOG = new THREE.Color(0x4a5b86);
+const FOG = new THREE.Color(0x3a4a78);
 scene.fog = new THREE.Fog(FOG, 90, 330);
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -32,7 +34,7 @@ const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 90
 // twilight sky dome
 {
   const geo = new THREE.SphereGeometry(600, 32, 16);
-  const top = new THREE.Color(0x0c1630), mid = new THREE.Color(0x3a4c7d), hor = new THREE.Color(0x9a87a8);
+  const top = new THREE.Color(0x081127), mid = new THREE.Color(0x2c3d6e), hor = new THREE.Color(0xb48a9c);
   const cols = []; const p = geo.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const y = p.getY(i) / 600; const c = y > 0.25 ? mid.clone().lerp(top, Math.min(1, (y - 0.25) / 0.6)) : hor.clone().lerp(mid, Math.max(0, y / 0.25));
@@ -48,11 +50,13 @@ const camera = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.1, 90
   moon.position.set(-260, 230, -380); scene.add(moon);
 }
 
-scene.add(new THREE.HemisphereLight(0x8fa4dc, 0x4a4f6e, 0.85));
-const moonLight = new THREE.DirectionalLight(0xc8d4ff, 1.3);
+scene.add(new THREE.HemisphereLight(0x7f95d0, 0x3d3550, 0.62));
+// low warm afterglow from the horizon, opposite the moon
+const glowLight = new THREE.DirectionalLight(0xffb37a, 0.4); glowLight.position.set(40, 12, 50); scene.add(glowLight);
+const moonLight = new THREE.DirectionalLight(0xaebfff, 1.05);
 moonLight.position.set(-30, 50, -20);
 moonLight.castShadow = true;
-moonLight.shadow.mapSize.set(2048, 2048);
+moonLight.shadow.mapSize.setScalar(IS_TOUCH ? 1024 : 2048); moonLight.shadow.radius = 3;
 Object.assign(moonLight.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, near: 1, far: 160 });
 moonLight.shadow.bias = -0.0006; moonLight.shadow.normalBias = 0.03;
 scene.add(moonLight, moonLight.target);
@@ -67,12 +71,12 @@ composer.addPass(new ShaderPass({
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
   fragmentShader: 'uniform sampler2D tDiffuse; varying vec2 vUv; void main(){ vec4 c = texture2D(tDiffuse, vUv); if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0); gl_FragColor = clamp(c, 0.0, 64.0); }',
 }));
-const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.55, 0.45, 0.82);
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.85, 0.55, 0.72);
 composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
 // ---------- Snow ----------
-const SNOW_N = 2500, SNOW_R = 60;
+const SNOW_N = IS_TOUCH ? 1200 : 2500, SNOW_R = 60;
 const snowGeo = new THREE.BufferGeometry();
 const snowPos = new Float32Array(SNOW_N * 3);
 for (let i = 0; i < SNOW_N; i++) { snowPos[i * 3] = (Math.random() - 0.5) * SNOW_R * 2; snowPos[i * 3 + 1] = Math.random() * 40; snowPos[i * 3 + 2] = (Math.random() - 0.5) * SNOW_R * 2; }
@@ -107,19 +111,63 @@ addEventListener('keydown', e => {
   else if (player.mode === 'booth' && e.code === 'Enter') snapPhoto();
 });
 addEventListener('keyup', e => keys.delete(e.code));
-let dragging = false, lastX = 0, lastY = 0;
-renderer.domElement.addEventListener('pointerdown', e => { dragging = true; lastX = e.clientX; lastY = e.clientY; renderer.domElement.setPointerCapture(e.pointerId); });
-addEventListener('pointerup', () => dragging = false);
+let dragId = null, lastX = 0, lastY = 0;
+renderer.domElement.addEventListener('pointerdown', e => { if (dragId !== null) return; dragId = e.pointerId; lastX = e.clientX; lastY = e.clientY; try { renderer.domElement.setPointerCapture(e.pointerId); } catch {} });
+const endDrag = e => { if (e.pointerId === dragId) dragId = null; };
+addEventListener('pointerup', endDrag); addEventListener('pointercancel', endDrag);
 addEventListener('pointermove', e => {
-  if (!dragging) return;
+  if (e.pointerId !== dragId) return;
   camYaw -= (e.clientX - lastX) * 0.006; camPitch = THREE.MathUtils.clamp(camPitch + (e.clientY - lastY) * 0.004, 0.05, 1.2);
   lastX = e.clientX; lastY = e.clientY;
 });
+// ---------- Touch: joystick + buttons ----------
+const joy = { x: 0, y: 0, id: null };
+{
+  const stick = document.getElementById('stick'), knob = document.getElementById('knob');
+  const upd = e => {
+    const r = stick.getBoundingClientRect(), R = r.width / 2;
+    let dx = e.clientX - (r.left + R), dy = e.clientY - (r.top + R); const d = Math.hypot(dx, dy);
+    if (d > R) { dx *= R / d; dy *= R / d; }
+    joy.x = dx / R; joy.y = dy / R; knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  };
+  stick.addEventListener('pointerdown', e => { joy.id = e.pointerId; try { stick.setPointerCapture(e.pointerId); } catch {} upd(e); e.preventDefault(); });
+  stick.addEventListener('pointermove', e => { if (e.pointerId === joy.id) upd(e); });
+  const end = e => { if (e.pointerId !== joy.id) return; joy.id = null; joy.x = joy.y = 0; knob.style.transform = ''; };
+  stick.addEventListener('pointerup', end); stick.addEventListener('pointercancel', end);
+  document.getElementById('tbtns').addEventListener('pointerdown', e => {
+    const k = e.target.closest('button')?.dataset.k; if (!k) return; e.preventDefault();
+    if (k === 'act') interact();
+    else if (k === 'jump') { if (player.mode === 'walk' && player.grounded) { player.vy = 6.5; player.grounded = false; } else if (player.mode === 'booth') snapPhoto(); }
+    else if (k === 'gift') giveGift();
+    else if (k === 'closet' && player.mode === 'walk') openWardrobe();
+  });
+  document.getElementById('prompt').addEventListener('click', () => interact());
+  // two-finger pinch zoom on the scene
+  const pts = new Map(); let pinch0 = 0, dist0 = 0;
+  renderer.domElement.addEventListener('pointerdown', e => { pts.set(e.pointerId, e); if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch0 = Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY); dist0 = camDist; } });
+  renderer.domElement.addEventListener('pointermove', e => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, e); if (pts.size === 2 && pinch0) { const [a, b] = [...pts.values()]; camDist = THREE.MathUtils.clamp(dist0 * pinch0 / Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY)), 4, 30); } });
+  const rm = e => { pts.delete(e.pointerId); if (pts.size < 2) pinch0 = 0; };
+  renderer.domElement.addEventListener('pointerup', rm); renderer.domElement.addEventListener('pointercancel', rm);
+}
 addEventListener('wheel', e => { camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.01, 4, 30); }, { passive: true });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
 });
+
+// ---------- Background music ----------
+// Drop a looping track at public/audio/bgm.mp3. It starts on the first tap/click/key (browsers block autoplay).
+const music = new Audio('./audio/bgm.mp3');
+music.loop = true; music.volume = 0.45; music.preload = 'auto';
+let musicMuted = false; try { musicMuted = localStorage.getItem('clawd-muted') === '1'; } catch {}
+const muteBtn = document.getElementById('mute');
+const syncMute = () => { muteBtn.textContent = musicMuted ? '🔇' : '🔊'; muteBtn.title = musicMuted ? 'Unmute music' : 'Mute music'; music.muted = musicMuted; };
+syncMute();
+music.addEventListener('error', () => muteBtn.classList.add('hidden')); // no track yet
+const startMusic = () => { if (!musicMuted && music.paused) music.play().catch(() => {}); };
+addEventListener('pointerdown', startMusic); addEventListener('keydown', startMusic);
+muteBtn.addEventListener('pointerdown', e => { e.stopPropagation(); musicMuted = !musicMuted; syncMute(); if (!musicMuted) music.play().catch(() => {}); try { localStorage.setItem('clawd-muted', musicMuted ? '1' : '0'); } catch {} });
+addEventListener('keydown', e => { if (e.code === 'KeyM') muteBtn.dispatchEvent(new PointerEvent('pointerdown')); });
 
 // ---------- UI helpers ----------
 const $ = id => document.getElementById(id);
@@ -177,7 +225,7 @@ function toggleSanta() {
   setAccessory(clawd, 'outfit', on ? 'santa' : 'none');
   setAccessory(clawd, 'hat', on ? 'santa' : 'beanie');
   sack.visible = on;
-  toast(on ? '🎅 <b>Santa Clawd</b> is on duty! Walk up to a friend and press <b>G</b> to give a gift.' : 'Santa suit back on the hook.');
+  toast(on ? '🎅 <b>Santa Clawd</b> is on duty! Walk up to a friend and ' + (IS_TOUCH ? 'tap 🎁' : 'press <b>G</b>') + ' to give a gift.' : 'Santa suit back on the hook.');
   player.anim = 'cheer'; player.animT = 1.2;
 }
 function giveGift() {
@@ -280,7 +328,7 @@ function rideCarousel() {
   best.add(clawd.root); clawd.root.position.set(0, 0.05, -0.15); clawd.root.rotation.set(0, 0, 0);
   W.carousel.speed = 0.9;
   setSkates(clawd, false);
-  toast('Wheee! Press <b>E</b> to hop off.');
+  toast(`Wheee! ${IS_TOUCH ? 'Tap ✋' : 'Press <b>E</b>'} to hop off.`);
 }
 function leaveCarousel() {
   const wp = new THREE.Vector3(); clawd.root.getWorldPosition(wp);
@@ -292,12 +340,12 @@ function leaveCarousel() {
 
 // Zip line
 function rideZip() {
-  player.mode = 'zip'; player.zipU = 0; player.zipSpeed = 0.04;
+  player.mode = 'zip'; player.zipU = 0; player.zipSpeed = 0.12;
   setSkates(clawd, false);
   toast('Hold on tight! 🎿');
 }
 function updateZip(dt) {
-  const z = W.zip; player.zipSpeed = Math.min(0.32, player.zipSpeed + dt * 0.12);
+  const z = W.zip; player.zipSpeed = Math.min(0.6, player.zipSpeed + dt * 0.4); // ~2.5 s ride
   player.zipU = Math.min(1, player.zipU + dt * player.zipSpeed);
   const pt = z.curve.getPoint(player.zipU), tan = z.curve.getTangent(player.zipU);
   z.trolley.position.copy(pt);
@@ -397,8 +445,10 @@ function movePlayer(dt) {
   if (keys.has('KeyS') || keys.has('ArrowDown')) dir.sub(fwd);
   if (keys.has('KeyD') || keys.has('ArrowRight')) dir.add(right);
   if (keys.has('KeyA') || keys.has('ArrowLeft')) dir.sub(right);
+  const jm = Math.hypot(joy.x, joy.y);
   if (dir.lengthSq()) dir.normalize();
-  const run = keys.has('ShiftLeft') || keys.has('ShiftRight');
+  else if (jm > 0.15) dir.addScaledVector(fwd, -joy.y).addScaledVector(right, joy.x).divideScalar(Math.max(1, jm)).multiplyScalar(Math.min(1, jm * 1.2));
+  const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || jm > 0.92;
   const p = clawd.root.position;
   const L = LAYOUT.lake; player.onIce = Math.hypot(p.x - L.x, p.z - L.z) < LAYOUT.lakeR - 0.3 && player.grounded;
   setSkates(clawd, Math.hypot(p.x - L.x, p.z - L.z) < LAYOUT.lakeR - 0.3);
@@ -513,8 +563,8 @@ function loop() {
   // prompt
   nearest = player.mode === 'walk' ? findNearest() : null;
   const pr = $('prompt');
-  const promptText = player.mode === 'carousel' ? '<kbd>E</kbd>Hop off the merry-go-round'
-    : nearest ? `<kbd>E</kbd>${nearest.id === 'sack' && clawd.outfit.outfit === 'santa' ? 'Take off the Santa suit' : nearest.label}`
+  const promptText = player.mode === 'carousel' ? (IS_TOUCH ? '✋ Tap to hop off' : '<kbd>E</kbd>Hop off the merry-go-round')
+    : nearest ? `${IS_TOUCH ? '✋ Tap: ' : '<kbd>E</kbd>'}${nearest.id === 'sack' && clawd.outfit.outfit === 'santa' ? 'Take off the Santa suit' : nearest.label}`
     : player.onIce ? '⛸ Skating! Glide with WASD' : '';
   pr.innerHTML = promptText; pr.classList.toggle('hidden', !promptText);
 
@@ -541,6 +591,6 @@ camYaw = Math.PI * 0.0; // look toward the tree from the start
 camera.position.set(0, 6, 30);
 camTarget.set(0, 1.6, 18);
 $('loading').style.opacity = 0; setTimeout(() => $('loading').remove(), 700);
-toast('Welcome to the village, Clawd! 🎄 Explore with <b>WASD</b>. Glowing signs mean things to do.', 5000);
+toast(IS_TOUCH ? 'Welcome, Clawd! 🎄 Move with the stick, drag to look, pinch to zoom. Tap ✋ to do things.' : 'Welcome to the village, Clawd! 🎄 Explore with <b>WASD</b>. Glowing signs mean things to do.', 5000);
 window.__game = { clawd, player, W, setAccessory, scene, camera, renderer, interact, toggleSanta, giveGift, enterBooth, snapPhoto, rideCarousel, rideZip, openWardrobe, setCam: (y, p, d) => { camYaw = y; camPitch = p; camDist = d; } };
 loop();

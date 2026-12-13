@@ -6,11 +6,11 @@ import { P, mat, glow, rbox, mesh, at } from './palette.js';
 function limb(len, w, color, jointColor) {
   // pivot at top; upper segment, joint, lower pivot
   const upper = new THREE.Group();
-  upper.add(at(rbox(w, len, w, color, 0.05), 0, -len / 2, 0));
+  upper.add(at(rbox(w, len, w, color, 0.07, 4), 0, -len / 2, 0));
   const joint = at(rbox(w * 0.85, w * 0.55, w * 0.85, jointColor, 0.04), 0, -len - 0.02, 0);
   upper.add(joint);
   const lower = at(new THREE.Group(), 0, -len - 0.05, 0);
-  lower.add(at(rbox(w * 0.95, len * 0.9, w * 0.95, color, 0.05), 0, -len * 0.45, 0));
+  lower.add(at(rbox(w * 0.95, len * 0.9, w * 0.95, color, 0.07, 4), 0, -len * 0.45, 0));
   upper.add(lower);
   return { upper, lower };
 }
@@ -21,7 +21,7 @@ export function createClawd(color = P.clawd) {
   root.add(body);
   const C = color, J = P.ink;
 
-  const torso = at(rbox(0.72, 0.62, 0.52, C, 0.07, 2), 0, 0.36, 0);
+  const torso = at(rbox(0.72, 0.62, 0.52, C, 0.13, 4), 0, 0.36, 0);
   body.add(torso);
   const pelvis = at(rbox(0.6, 0.16, 0.44, J, 0.04), 0, 0.02, 0);
   body.add(pelvis);
@@ -29,14 +29,14 @@ export function createClawd(color = P.clawd) {
   const head = at(new THREE.Group(), 0, 0.7, 0);
   body.add(head);
   head.add(at(rbox(0.16, 0.08, 0.16, J, 0.02), 0, 0.02, 0)); // neck
-  const skull = at(rbox(0.98, 0.84, 0.86, C, 0.09, 2), 0, 0.47, 0);
+  const skull = at(rbox(0.98, 0.84, 0.86, C, 0.16, 5), 0, 0.47, 0);
   head.add(skull);
   const eyeM = mat(0x161210, { roughness: 0.3 });
   for (const s of [-1, 1]) {
-    const e = at(mesh(new THREE.SphereGeometry(0.075, 8, 6), eyeM), s * 0.19, 0.53, 0.43);
+    const e = at(mesh(new THREE.SphereGeometry(0.075, 14, 10), eyeM), s * 0.19, 0.53, 0.43);
     e.scale.set(0.85, 1.15, 0.4); head.add(e);
   }
-  const smile = at(mesh(new THREE.TorusGeometry(0.075, 0.017, 4, 10, Math.PI), eyeM), 0, 0.37, 0.435);
+  const smile = at(mesh(new THREE.TorusGeometry(0.075, 0.017, 6, 16, Math.PI), eyeM), 0, 0.37, 0.435);
   smile.rotation.z = Math.PI; head.add(smile);
   const blushM = mat(0xe0866a);
   for (const s of [-1, 1]) { const b = at(mesh(new THREE.CircleGeometry(0.06, 8), blushM), s * 0.32, 0.4, 0.432); head.add(b); }
@@ -163,10 +163,11 @@ const ACC = {
     },
     beanie: () => {
       const g = new THREE.Group();
-      g.add(at(mesh(new THREE.CylinderGeometry(0.44, 0.52, 0.42, 12), 0x8c1c2c), 0, 0.2, 0));
-      g.add(at(mesh(new THREE.SphereGeometry(0.44, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0x8c1c2c), 0, 0.4, 0));
-      g.add(at(mesh(new THREE.CylinderGeometry(0.54, 0.54, 0.16, 12), 0x7a1826), 0, 0.02, 0));
-      g.add(at(mesh(new THREE.IcosahedronGeometry(0.17, 1), 0x8c1c2c), 0, 0.88, 0));
+      // snug, short beanie: ribbed cuff, low dome, small pom-pom
+      g.add(at(mesh(new THREE.CylinderGeometry(0.56, 0.57, 0.2, 20), 0x7a1826), 0, -0.04, 0));
+      g.add(at(mesh(new THREE.CylinderGeometry(0.5, 0.53, 0.1, 20), 0x8c1c2c), 0, 0.1, 0));
+      const dome = at(mesh(new THREE.SphereGeometry(0.5, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0x8c1c2c), 0, 0.14, 0); dome.scale.y = 0.55; g.add(dome);
+      g.add(at(mesh(new THREE.IcosahedronGeometry(0.13, 2), 0x8c1c2c), 0, 0.46, 0));
       return g;
     },
     tophat: () => {
