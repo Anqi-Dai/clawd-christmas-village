@@ -1,12 +1,29 @@
 import * as THREE from 'three';
 import { P, mat, glow, rbox, mesh, at, sign, logTexture } from './palette.js';
 import { ITEMS, giftBox } from './items.js';
+import { buildForest as forest } from './trees.js';
 import { createBarista, createClawd, setAccessory } from './clawd.js';
 
 // Deterministic random so the village looks the same every load.
 let seed = 7;
 export const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
 const rr = (a, b) => a + rand() * (b - a);
+
+// Soft additive glow: a halo sprite around a light, and a warm pool of light on the snow below it.
+const glowTex = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d');
+  const r = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+  r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.25, 'rgba(255,255,255,0.4)'); r.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = r; g.fillRect(0, 0, 128, 128); return new THREE.CanvasTexture(c);
+})();
+export function halo(color, size, opacity, x = 0, y = 0, z = 0) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity }));
+  s.scale.set(size, size, 1); s.position.set(x, y, z); return s;
+}
+export function pool(color, size, opacity, x = 0, z = 0) {
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), new THREE.MeshBasicMaterial({ map: glowTex, color, blending: THREE.AdditiveBlending, transparent: true, opacity, depthWrite: false }));
+  m.rotation.x = -Math.PI / 2; m.position.set(x, 0.06, z); m.renderOrder = 1; return m;
+}
 
 export const LAYOUT = {
   tree: new THREE.Vector3(0, 0, 0),
@@ -110,22 +127,11 @@ export function pine(h = 6, snowy = true) {
 }
 
 function buildForest(scene, W, col) {
-  // InstancedMesh-free but merged count is modest; skip areas used by attractions.
   const avoid = Object.values(LAYOUT).filter(v => v.isVector3);
-  let placed = 0;
-  while (placed < 170) {
-    const a = rand() * Math.PI * 2, d = rr(62, 150);
-    const x = Math.cos(a) * d, z = Math.sin(a) * d;
-    if (avoid.some(v => Math.hypot(v.x - x, v.z - z) < 16)) continue;
-    if (Math.hypot(x - LAYOUT.lake.x, z - LAYOUT.lake.z) < LAYOUT.lakeR + 8) continue;
-    const t = pine(rr(5, 11)); t.position.set(x, terrainY(x, z) - 0.3, z); t.rotation.y = rand() * 6;
-    scene.add(t); if (d < 90) col(x, z, 1.2); placed++;
-  }
-  for (let i = 0; i < 14; i++) {
-    const a = rand() * Math.PI * 2, d = rr(20, 45), x = Math.cos(a) * d, z = Math.sin(a) * d;
-    if (avoid.some(v => Math.hypot(v.x - x, v.z - z) < 12) || Math.hypot(x - LAYOUT.lake.x, z - LAYOUT.lake.z) < LAYOUT.lakeR + 5) continue;
-    const t = pine(rr(4, 6)); t.position.set(x, 0, z); scene.add(t); col(x, z, 1);
-  }
+  const O = new THREE.Vector3();
+  const paths = [LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.lake, LAYOUT.zipStart, LAYOUT.zipEnd].map(t => [O, t]);
+  paths.push([LAYOUT.zipStart, LAYOUT.zipEnd]); // keep the zip line's flight path clear
+  W.treeCount = forest(scene, { rand, terrainY, avoid, lake: LAYOUT.lake, lakeR: LAYOUT.lakeR, col, paths });
 }
 
 // ---------- The big tree with clear glass baubles holding AI treasures ----------
@@ -426,23 +432,59 @@ function buildLake(scene, W) {
 }
 
 function buildZipline(scene, W, col) {
-  const A = LAYOUT.zipStart, B = LAYOUT.zipEnd, hA = 15, hB = 4;
-  const tower = (p, h) => {
-    const g = new THREE.Group(); g.position.copy(p);
+  const A = LAYOUT.zipStart, B = LAYOUT.zipEnd, hA = 15, hB = 4, HANG = 3.1; // rope sits HANG above the deck so Clawd's feet touch it
+  const dir = new THREE.Vector3().subVectors(B, A).setY(0).normalize(), yaw = Math.atan2(dir.x, dir.z);
+  const tower = (p, h, isEnd) => {
+    const g = new THREE.Group(); g.position.copy(p); g.rotation.y = yaw; // local +z points along the ride
     for (const [x, z] of [[-1.2, -1.2], [1.2, -1.2], [-1.2, 1.2], [1.2, 1.2]]) g.add(at(rbox(0.35, h, 0.35, P.wood, 0.05), x, h / 2, z));
     g.add(at(rbox(3.2, 0.3, 3.2, P.woodDark, 0.06), 0, h, 0));
     g.add(at(rbox(3.4, 0.25, 3.4, P.snow, 0.1), 0, h + 0.2, 0));
     for (let y = 2; y < h - 0.5; y += 2.5) for (const r of [0, Math.PI / 2]) { const brace = at(rbox(2.8, 0.18, 0.18, P.woodDark, 0.03), 0, y, 0); brace.rotation.y = r; g.add(brace); }
-    // ladder
-    for (let y = 0.5; y < h; y += 0.6) g.add(at(rbox(0.9, 0.08, 0.08, P.mustard, 0.02), 0, y, 1.45));
+    // railings on three sides, open where the rope leaves or arrives
+    for (const [x, z, ry] of [[-1.55, 0, Math.PI / 2], [1.55, 0, Math.PI / 2], [0, isEnd ? 1.55 : -1.55, 0]]) {
+      const rl = at(rbox(3.1, 0.12, 0.12, P.cranberry, 0.04), x, h + 1.15, z); rl.rotation.y = ry; g.add(rl);
+      for (const o of [-1.4, 0, 1.4]) g.add(at(rbox(0.12, 1.0, 0.12, P.woodDark, 0.03), x + (ry ? 0 : o), h + 0.65, z + (ry ? o : 0)));
+    }
+    // anchor gantry: two tall posts and a crossbeam the cable is shackled to
+    const beamY = h + HANG + 0.35, cz = isEnd ? 0.9 : -0.9;
+    for (const sx of [-1.3, 1.3]) g.add(at(rbox(0.32, beamY - h + 0.4, 0.32, P.rust, 0.06), sx, h + (beamY - h + 0.4) / 2, cz));
+    g.add(at(rbox(3.0, 0.36, 0.4, P.rust, 0.08), 0, beamY, cz));
+    g.add(at(rbox(0.5, 0.5, 0.5, mat(0x3a3a40, { metalness: 0.7, roughness: 0.35 }), 0.08), 0, beamY - 0.35, cz)); // pulley block
+    const shackle = at(mesh(new THREE.TorusGeometry(0.16, 0.05, 6, 12), mat(0x9aa0a8, { metalness: 0.8, roughness: 0.3 })), 0, beamY - 0.72, cz); g.add(shackle);
+    // guy wires to ground stakes behind the gantry keep it from looking like it floats
+    for (const sx of [-1.3, 1.3]) {
+      const top = new THREE.Vector3(sx, beamY, cz), stake = new THREE.Vector3(sx * 2.2, 0.3, cz + (isEnd ? 7 : -7));
+      g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(top, stake), 1, 0.035, 4), mat(0x6b5a48)));
+      g.add(at(rbox(0.3, 0.6, 0.3, P.woodDark, 0.05), stake.x, 0.3, stake.z));
+    }
+    if (isEnd) {
+      // padded landing mat and a stairway down to the snow
+      g.add(at(rbox(2.4, 0.3, 2.0, P.mustard, 0.12), 0, h + 0.47, 0.2));
+      const steps = Math.ceil(h / 0.4);
+      for (let i = 0; i < steps; i++) g.add(at(rbox(1.6, 0.14, 0.55, P.wood, 0.03), 0, h - (i + 1) * 0.4 + 0.15, 1.6 + i * 0.45 + 0.25));
+      for (const sx of [-0.85, 0.85]) {
+        const len = Math.hypot(steps * 0.45, h), st = at(rbox(0.16, len, 0.2, P.woodDark, 0.04), sx, h / 2, 1.6 + steps * 0.45 / 2); st.rotation.x = Math.atan2(steps * 0.45, h); g.add(st);
+        const rail = at(rbox(0.1, len, 0.1, P.cranberry, 0.03), sx, h / 2 + 1.0, 1.6 + steps * 0.45 / 2); rail.rotation.x = st.rotation.x; g.add(rail);
+      }
+      g.add(at(sign('Landing ✓', 2.6, 0.6, { bg: '#1f7a55' }), 0, beamY + 0.55, cz + 0.22));
+    } else {
+      for (let y = 0.5; y < h; y += 0.6) g.add(at(rbox(0.9, 0.08, 0.08, P.mustard, 0.02), 0, y, -1.45)); // ladder at the back
+      g.add(at(sign('Zip Line', 2.6, 0.6, { bg: '#d9a425', fg: '#2a2320' }), 0, beamY + 0.55, cz - 0.22)).children.at(-1).rotation.y = Math.PI;
+    }
     scene.add(g); col(p.x, p.z, 2);
+    g.updateMatrixWorld();
     return g;
   };
-  tower(A, hA); tower(B, hB);
-  const top = A.clone().setY(hA + 1.5), bot = B.clone().setY(hB + 1.5);
-  const mid = top.clone().lerp(bot, 0.5); mid.y -= 8; // control point: rope sags ~4 in the middle, like a real cable
+  const tA = tower(A, hA, false), tB = tower(B, hB, true);
+  const top = new THREE.Vector3(0, hA + HANG - 0.05, -0.9).applyMatrix4(tA.matrixWorld).setY(hA + HANG - 0.05);
+  const bot = new THREE.Vector3(0, hB + HANG - 0.05, 0.9).applyMatrix4(tB.matrixWorld).setY(hB + HANG - 0.05);
+  // rope runs from shackle to shackle, sagging in the middle
+  const mid = top.clone().lerp(bot, 0.5); mid.y -= 6;
   const curve = new THREE.QuadraticBezierCurve3(top, mid, bot);
-  scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 80, 0.06, 6), mat(0x6b5a48)));
+  scene.add(new THREE.Mesh(new THREE.TubeGeometry(curve, 100, 0.06, 6), mat(0x6b5a48)));
+  // red spring bumper near the landing slows the trolley
+  const bump = mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.7, 10), P.cranberry);
+  bump.position.copy(curve.getPoint(0.985)); bump.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), curve.getTangent(0.985)); scene.add(bump);
   const trolley = new THREE.Group();
   trolley.add(rbox(0.5, 0.3, 0.3, P.mustard, 0.05));
   for (const sx of [-1, 1]) { // two straps down to Clawd's raised hands
@@ -451,10 +493,10 @@ function buildZipline(scene, W, col) {
     strap.rotation.z = sx * Math.atan2(0.95, 0.85); trolley.add(strap);
     trolley.add(at(rbox(0.12, 0.22, 0.12, P.ink, 0.03), sx * 0.95, -0.9, 0));
   }
-  trolley.position.copy(top); scene.add(trolley);
-  W.zip = { curve, trolley, top, bot, hA, hB };
-  scene.add(at(sign('Zip Line ↑', 3, 0.7, { bg: '#d9a425', fg: '#2a2320' }), A.x - 2.5, 2.2, A.z + 3).rotateY(-Math.PI / 2));
-  W.interactables.push({ id: 'zip', pos: A.clone().add(new THREE.Vector3(0, 0, 2.6)), r: 3.2, label: 'Ride the zip line' });
+  trolley.position.copy(curve.getPoint(0.02)); scene.add(trolley);
+  W.zip = { curve, trolley, top, bot, hA, hB, yaw, dir, endDeck: B.clone().setY(hB + 0.2), stairs: new THREE.Vector3(0, 0, 1).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw) };
+  const front = new THREE.Vector3(0, 0, -2.8).applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw).add(A);
+  W.interactables.push({ id: 'zip', pos: front, r: 3.2, label: 'Climb up and ride the zip line' });
 }
 
 function buildHouses(scene, W, col) {
@@ -474,6 +516,8 @@ function buildHouses(scene, W, col) {
       g.add(at(mesh(new THREE.BoxGeometry(0.08, 1.05, 0.06), P.woodDark), wx, wy, d / 2 + 0.14));
       g.add(at(mesh(new THREE.BoxGeometry(1.05, 0.08, 0.06), P.woodDark), wx, wy, d / 2 + 0.14));
       const sill = at(rbox(1.4, 0.16, 0.35, P.snow, 0.06), wx, wy - 0.72, d / 2 + 0.15); g.add(sill);
+      g.add(halo(0xffa040, 2.6, 0.35, wx, wy, d / 2 + 0.4));
+      const wp = pool(0xff9440, 4, 0.25, wx, d / 2 + 1.6); g.add(wp);
     }
     // wreath
     const wr = at(mesh(new THREE.TorusGeometry(0.35, 0.12, 5, 10), P.emerald), 0, 2.6, d / 2 + 0.1); g.add(wr);
@@ -492,6 +536,8 @@ function buildLampsAndLights(scene, W, col) {
     g.add(at(rbox(0.5, 0.6, 0.5, mat(0xffe2a8, { emissive: 0xffb860, emissiveIntensity: 1.3 }), 0.06), 0, 3.85, 0));
     g.add(at(mesh(new THREE.ConeGeometry(0.45, 0.35, 4), P.ink), 0, 4.3, 0)).children.at(-1).rotation.y = Math.PI / 4;
     const ribbon = at(mesh(new THREE.TorusGeometry(0.2, 0.06, 4, 8), P.cranberry), 0, 3.3, 0.12); g.add(ribbon);
+    g.add(halo(0xffb060, 3.2, 0.5, 0, 3.85, 0));
+    g.add(pool(0xff9a48, 10, 0.32));
     scene.add(g); col(x, z, 0.4);
   };
   for (let i = 0; i < 10; i++) { const a = i / 10 * Math.PI * 2 + 0.3; lamp(Math.cos(a) * 14, Math.sin(a) * 14); }
@@ -634,6 +680,7 @@ function buildDetails(scene, W, col) {
     const lan = new THREE.Group(); lan.position.set(x, 0, z);
     lan.add(at(rbox(0.34, 0.45, 0.34, mat(0xffd9a0, { emissive: 0xff9a3c, emissiveIntensity: 1.6 }), 0.08), 0, 0.3, 0));
     lan.add(at(mesh(new THREE.ConeGeometry(0.28, 0.16, 4), P.ink), 0, 0.6, 0)).children.at(-1).rotation.y = Math.PI / 4;
+    lan.add(halo(0xff9a3c, 1.4, 0.55, 0, 0.3, 0), pool(0xff8a30, 3.2, 0.35));
     scene.add(lan);
   }
 }

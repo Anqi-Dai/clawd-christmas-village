@@ -50,3 +50,7 @@ body.touch #prompt { bottom: 175px; max-width: 86vw; text-align: center; }
 }
 
 #mute { position: fixed; top: 12px; right: 14px; width: 46px; height: 46px; border-radius: 50%; border: 2px solid var(--mustard); background: rgba(24,28,46,.75); font-size: 20px; cursor: pointer; }
+
+/* Soft vignette and a whisper of film grain, like a cozy photo */
+#vig { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 55%, transparent 55%, rgba(4,8,24,.5) 100%); }
+#grain { position: fixed; inset: 0; pointer-events: none; opacity: .06; mix-blend-mode: overlay; }

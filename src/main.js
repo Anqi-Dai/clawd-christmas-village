@@ -76,13 +76,60 @@ composer.addPass(bloom);
 composer.addPass(new OutputPass());
 
 // ---------- Snow ----------
-const SNOW_N = IS_TOUCH ? 1200 : 2500, SNOW_R = 60;
+// Three kinds of flakes, animated on the GPU: fine powder, six-armed crystals that tumble, and a few
+// big soft flakes drifting close to the camera.
+const SNOW_N = IS_TOUCH ? 2200 : 5000, SNOW_BOX = new THREE.Vector3(90, 40, 90);
 const snowGeo = new THREE.BufferGeometry();
-const snowPos = new Float32Array(SNOW_N * 3);
-for (let i = 0; i < SNOW_N; i++) { snowPos[i * 3] = (Math.random() - 0.5) * SNOW_R * 2; snowPos[i * 3 + 1] = Math.random() * 40; snowPos[i * 3 + 2] = (Math.random() - 0.5) * SNOW_R * 2; }
-snowGeo.setAttribute('position', new THREE.BufferAttribute(snowPos, 3));
-const snowTex = (() => { const c = document.createElement('canvas'); c.width = c.height = 32; const g = c.getContext('2d'); const r = g.createRadialGradient(16, 16, 0, 16, 16, 16); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); })();
-const snow = new THREE.Points(snowGeo, new THREE.PointsMaterial({ size: 0.35, map: snowTex, transparent: true, depthWrite: false, color: 0xffffff }));
+{
+  const pos = new Float32Array(SNOW_N * 3), size = new Float32Array(SNOW_N), spd = new Float32Array(SNOW_N), ph = new Float32Array(SNOW_N), kind = new Float32Array(SNOW_N);
+  for (let i = 0; i < SNOW_N; i++) {
+    pos[i * 3] = Math.random() * SNOW_BOX.x; pos[i * 3 + 1] = Math.random() * SNOW_BOX.y; pos[i * 3 + 2] = Math.random() * SNOW_BOX.z;
+    const r = Math.random(); ph[i] = Math.random() * 100;
+    if (r < 0.66) { kind[i] = 0; size[i] = 0.06 + Math.random() * 0.1; spd[i] = 1.6 + Math.random() * 1.2; }
+    else if (r < 0.96) { kind[i] = 1; size[i] = 0.22 + Math.random() * 0.26; spd[i] = 0.9 + Math.random() * 0.7; }
+    else { kind[i] = 2; size[i] = 0.5 + Math.random() * 0.6; spd[i] = 0.5 + Math.random() * 0.4; }
+  }
+  snowGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  snowGeo.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
+  snowGeo.setAttribute('aSpeed', new THREE.BufferAttribute(spd, 1));
+  snowGeo.setAttribute('aPhase', new THREE.BufferAttribute(ph, 1));
+  snowGeo.setAttribute('aKind', new THREE.BufferAttribute(kind, 1));
+}
+const snowMat = new THREE.ShaderMaterial({
+  transparent: true, depthWrite: false,
+  uniforms: { uT: { value: 0 }, uCam: { value: new THREE.Vector3() }, uBox: { value: SNOW_BOX }, uPR: { value: renderer.getPixelRatio() * innerHeight / 760 } },
+  vertexShader: `
+    attribute float aSize, aSpeed, aPhase, aKind; uniform float uT, uPR; uniform vec3 uCam, uBox;
+    varying float vKind, vRot, vAlpha;
+    void main() {
+      vec3 p = position;
+      p.y -= uT * aSpeed;
+      p.x += sin(uT * 0.6 + aPhase) * (0.6 + aKind * 0.5) + uT * 0.35;  // sway + light breeze
+      p.z += cos(uT * 0.45 + aPhase * 1.3) * 0.5;
+      p = mod(p - uCam + uBox * 0.5, uBox) - uBox * 0.5 + uCam;           // wrap around the camera
+      vec4 mv = modelViewMatrix * vec4(p, 1.0);
+      gl_PointSize = aSize * uPR * 420.0 / -mv.z;
+      gl_Position = projectionMatrix * mv;
+      vKind = aKind; vRot = aPhase + uT * (0.4 + fract(aPhase) * 1.2);
+      vAlpha = (aKind > 1.5 ? 0.35 : aKind > 0.5 ? 0.95 : 0.8) * smoothstep(0.5, 3.0, -mv.z);
+    }`,
+  fragmentShader: `
+    varying float vKind, vRot, vAlpha;
+    void main() {
+      vec2 uv = gl_PointCoord - 0.5; float r = length(uv);
+      float a;
+      if (vKind > 1.5) a = smoothstep(0.5, 0.0, r);                         // soft bokeh flake
+      else if (vKind > 0.5) {                                                // six-armed crystal
+        float c = cos(vRot), s = sin(vRot); uv = mat2(c, -s, s, c) * uv;
+        float ang = atan(uv.y, uv.x);
+        float arm = 1.0 - smoothstep(0.025, 0.06, r * abs(sin(3.0 * ang)));
+        a = max(arm * (1.0 - smoothstep(0.38, 0.5, r)), smoothstep(0.12, 0.04, r));
+      } else a = smoothstep(0.5, 0.15, r);                                  // fine powder
+      if (a < 0.02) discard;
+      gl_FragColor = vec4(vec3(0.95, 0.97, 1.0), a * vAlpha);
+    }`,
+});
+const snow = new THREE.Points(snowGeo, snowMat);
 snow.frustumCulled = false;
 scene.add(snow);
 
@@ -152,7 +199,7 @@ const joy = { x: 0, y: 0, id: null };
 addEventListener('wheel', e => { camDist = THREE.MathUtils.clamp(camDist + e.deltaY * 0.01, 4, 30); }, { passive: true });
 addEventListener('resize', () => {
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); snowMat.uniforms.uPR.value = renderer.getPixelRatio() * innerHeight / 760;
 });
 
 // ---------- Background music ----------
@@ -181,6 +228,11 @@ function updateMusic() {
 addEventListener('pointerdown', startMusic); addEventListener('keydown', startMusic);
 muteBtn.addEventListener('pointerdown', e => { e.stopPropagation(); musicMuted = !musicMuted; syncMute(); if (!musicMuted) startMusic(); try { localStorage.setItem('clawd-muted', musicMuted ? '1' : '0'); } catch {} });
 addEventListener('keydown', e => { if (e.code === 'KeyM') muteBtn.dispatchEvent(new PointerEvent('pointerdown')); });
+
+// film grain texture for the overlay
+{ const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), im = g.createImageData(128, 128);
+  for (let i = 0; i < 128 * 128; i++) { const v = Math.random() * 255; im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255; }
+  g.putImageData(im, 0, 0); document.getElementById('grain').style.backgroundImage = `url(${c.toDataURL()})`; }
 
 // ---------- UI helpers ----------
 const $ = id => document.getElementById(id);
@@ -353,23 +405,35 @@ function leaveCarousel() {
 
 // Zip line
 function rideZip() {
-  player.mode = 'zip'; player.zipU = 0; player.zipSpeed = 0.12;
+  player.mode = 'zip'; player.zipU = 0.02; player.zipSpeed = 0.12;
   setSkates(clawd, false);
   toast('Hold on tight! 🎿');
 }
 function updateZip(dt) {
-  const z = W.zip; player.zipSpeed = Math.min(0.6, player.zipSpeed + dt * 0.4); // ~2.5 s ride
-  player.zipU = Math.min(1, player.zipU + dt * player.zipSpeed);
+  const z = W.zip;
+  // fast in the middle, brakes on the bumper at the end
+  const brake = player.zipU > 0.9 ? 1 - (player.zipU - 0.9) * 7 : 1;
+  player.zipSpeed = Math.max(0.08, Math.min(0.6, player.zipSpeed + dt * 0.4) * brake);
+  player.zipU = Math.min(0.975, player.zipU + dt * player.zipSpeed);
   const pt = z.curve.getPoint(player.zipU), tan = z.curve.getTangent(player.zipU);
   z.trolley.position.copy(pt);
   clawd.root.position.set(pt.x, pt.y - 0.85 - 2.06, pt.z);
-  player.heading = Math.atan2(tan.x, tan.z); z.trolley.rotation.y = player.heading;
-  if (player.zipU >= 1) {
-    player.mode = 'walk'; player.vy = 2; player.y = clawd.root.position.y; player.grounded = false;
-    const fwd = new THREE.Vector3(tan.x, 0, tan.z).normalize().multiplyScalar(2.6);
-    clawd.root.position.add(fwd);
-    player.anim = 'cheer'; player.animT = 1.3;
-    tween(1.2, k => z.trolley.position.copy(z.curve.getPoint(1 - k)));
+  player.heading = Math.atan2(z.dir.x, z.dir.z); z.trolley.rotation.y = player.heading;
+  if (player.zipU >= 0.975) {
+    // let go onto the landing mat, then walk down the stairs
+    player.mode = 'landing';
+    const start = clawd.root.position.clone(), deck = z.endDeck.clone().add(z.stairs.clone().multiplyScalar(0.4));
+    const foot = z.endDeck.clone().add(z.stairs.clone().multiplyScalar(1.6 + Math.ceil(z.hB / 0.4) * 0.45 + 0.8)).setY(0);
+    player.anim = 'cheer'; player.animT = 0.7;
+    tween(0.35, k => clawd.root.position.lerpVectors(start, deck, k), () => {
+      tween(0.4, () => {}, () => {
+        player.anim = 'walk'; player.animT = 1.5;
+        tween(1.4, k => { clawd.root.position.lerpVectors(deck, foot, k); }, () => {
+          player.mode = 'walk'; player.y = 0; player.grounded = true; player.vel.set(0, 0, 0);
+        });
+      });
+    });
+    tween(1.4, k => z.trolley.position.copy(z.curve.getPoint(0.975 - k * 0.955)));
   }
 }
 
@@ -582,15 +646,7 @@ function loop() {
     : player.onIce ? '⛸ Skating! Glide with WASD' : '';
   pr.innerHTML = promptText; pr.classList.toggle('hidden', !promptText);
 
-  // snow follows camera
-  const sp = snowGeo.attributes.position.array;
-  for (let i = 0; i < SNOW_N; i++) {
-    sp[i * 3 + 1] -= dt * (1.2 + (i % 7) * 0.15);
-    sp[i * 3] += Math.sin(t * 0.7 + i) * dt * 0.3;
-    if (sp[i * 3 + 1] < 0) sp[i * 3 + 1] += 40;
-  }
-  snowGeo.attributes.position.needsUpdate = true;
-  snow.position.set(Math.round(camera.position.x / 10) * 10, 0, Math.round(camera.position.z / 10) * 10);
+  snowMat.uniforms.uT.value = t; snowMat.uniforms.uCam.value.set(camera.position.x, 20, camera.position.z);
 
   updateCamera(dt);
   // shadow camera follows the player
