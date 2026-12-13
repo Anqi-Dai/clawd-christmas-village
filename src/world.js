@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { P, mat, glow, rbox, mesh, at, sign, logTexture } from './palette.js';
 import { ITEMS, giftBox } from './items.js';
 import { buildForest as forest } from './trees.js';
-import { createBarista, createClawd, setAccessory } from './clawd.js';
+import { buildBonfire, buildStage } from './campfire.js';
+import { createBarista, createToasty, setAccessory } from './toasty.js';
 
 // Deterministic random so the village looks the same every load.
 let seed = 7;
@@ -33,6 +34,7 @@ export const LAYOUT = {
   carousel: new THREE.Vector3(-22, 0, 22),
   lake: new THREE.Vector3(0, 0, 52), lakeR: 17,
   zipStart: new THREE.Vector3(46, 0, -34), zipEnd: new THREE.Vector3(40, 0, 30),
+  bonfire: new THREE.Vector3(17, 0, -25), stage: new THREE.Vector3(17, 0, -39),
 };
 
 export function terrainY(x, z) {
@@ -78,6 +80,8 @@ export function buildWorld(scene) {
   buildHouses(scene, W, col);
   buildLampsAndLights(scene, W, col);
   buildFriends(scene, W);
+  buildBonfire(scene, W, col, LAYOUT.bonfire);
+  buildStage(scene, W, col, LAYOUT.stage);
   buildDetails(scene, W, col);
   return W;
 }
@@ -129,7 +133,8 @@ export function pine(h = 6, snowy = true) {
 function buildForest(scene, W, col) {
   const avoid = Object.values(LAYOUT).filter(v => v.isVector3);
   const O = new THREE.Vector3();
-  const paths = [LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.lake, LAYOUT.zipStart, LAYOUT.zipEnd].map(t => [O, t]);
+  const paths = [LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.lake, LAYOUT.zipStart, LAYOUT.zipEnd, LAYOUT.bonfire].map(t => [O, t]);
+  paths.push([LAYOUT.bonfire, LAYOUT.stage]);
   paths.push([LAYOUT.zipStart, LAYOUT.zipEnd]); // keep the zip line's flight path clear
   W.treeCount = forest(scene, { rand, terrainY, avoid, lake: LAYOUT.lake, lakeR: LAYOUT.lakeR, col, paths });
 }
@@ -309,13 +314,13 @@ function buildCloset(scene, W, col) {
   for (const x of [-3, 3]) { // display windows with tiny hats
     g.add(at(rbox(2, 1.8, 0.15, mat(0xffe2a8, { emissive: 0xffc070, emissiveIntensity: 1.2 }), 0.04), x, 2.2, 3.5));
   }
-  g.add(at(sign("Clawd's Closet", 5.5, 1.1, { bg: '#d9a425', fg: '#9b1b30' }), 0, 4.0, 3.62));
-  // mannequin Clawd showing an outfit
-  const mq = createClawd(0xd8d2c8); setAccessory(mq, 'hat', 'tophat'); setAccessory(mq, 'neck', 'bowtie'); setAccessory(mq, 'face', 'sunglasses');
+  g.add(at(sign("Toasty's Closet", 5.5, 1.1, { bg: '#d9a425', fg: '#9b1b30' }), 0, 4.0, 3.62));
+  // mannequin Toasty showing an outfit
+  const mq = createToasty(0xd8d2c8); setAccessory(mq, 'hat', 'tophat'); setAccessory(mq, 'neck', 'bowtie'); setAccessory(mq, 'face', 'sunglasses');
   mq.root.position.set(3.2, 0, 4.8); mq.root.scale.setScalar(0.9); mq.pose('cool', 0); g.add(mq.root);
   scene.add(g); col(g.position.x, g.position.z, 5);
   const front = new THREE.Vector3(0, 0, 5).applyAxisAngle(new THREE.Vector3(0, 1, 0), g.rotation.y).add(g.position);
-  W.interactables.push({ id: 'closet', pos: front, r: 3.8, label: "Try on outfits at Clawd's Closet" });
+  W.interactables.push({ id: 'closet', pos: front, r: 3.8, label: "Try on outfits at Toasty's Closet" });
 }
 
 function buildBooth(scene, W, col) {
@@ -325,7 +330,7 @@ function buildBooth(scene, W, col) {
   const grd = x.createLinearGradient(0, 0, 0, 512); grd.addColorStop(0, '#1f7a55'); grd.addColorStop(1, '#14523a'); x.fillStyle = grd; x.fillRect(0, 0, 512, 512);
   x.fillStyle = 'rgba(244,241,234,0.85)'; x.font = '48px serif';
   for (let i = 0; i < 26; i++) x.fillText('❄', (i * 97) % 512, ((i * 173) % 480) + 30);
-  x.fillStyle = '#d9a425'; x.font = 'bold 54px "Trebuchet MS", sans-serif'; x.textAlign = 'center'; x.fillText('Merry Clawdmas!', 256, 470);
+  x.fillStyle = '#d9a425'; x.font = 'bold 54px "Trebuchet MS", sans-serif'; x.textAlign = 'center'; x.fillText('Merry Toastymas!', 256, 470);
   const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;
   const back = at(new THREE.Mesh(new THREE.PlaneGeometry(8, 5.2), new THREE.MeshStandardMaterial({ map: tex, roughness: 0.9 })), 0, 2.6, -2); g.add(back);
   g.add(at(rbox(8.2, 5.2, 0.2, P.cranberry, 0.05), 0, 2.6, -2.15));
@@ -432,7 +437,7 @@ function buildLake(scene, W) {
 }
 
 function buildZipline(scene, W, col) {
-  const A = LAYOUT.zipStart, B = LAYOUT.zipEnd, hA = 15, hB = 4, HANG = 3.1; // rope sits HANG above the deck so Clawd's feet touch it
+  const A = LAYOUT.zipStart, B = LAYOUT.zipEnd, hA = 15, hB = 4, HANG = 3.1; // rope sits HANG above the deck so Toasty's feet touch it
   const dir = new THREE.Vector3().subVectors(B, A).setY(0).normalize(), yaw = Math.atan2(dir.x, dir.z);
   const tower = (p, h, isEnd) => {
     const g = new THREE.Group(); g.position.copy(p); g.rotation.y = yaw; // local +z points along the ride
@@ -487,7 +492,7 @@ function buildZipline(scene, W, col) {
   bump.position.copy(curve.getPoint(0.985)); bump.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), curve.getTangent(0.985)); scene.add(bump);
   const trolley = new THREE.Group();
   trolley.add(rbox(0.5, 0.3, 0.3, P.mustard, 0.05));
-  for (const sx of [-1, 1]) { // two straps down to Clawd's raised hands
+  for (const sx of [-1, 1]) { // two straps down to Toasty's raised hands
     const len = Math.hypot(0.95, 0.85);
     const strap = at(mesh(new THREE.CylinderGeometry(0.035, 0.035, len, 4), P.cranberry), sx * 0.475, -0.425, 0);
     strap.rotation.z = sx * Math.atan2(0.95, 0.85); trolley.add(strap);
@@ -546,13 +551,13 @@ function buildLampsAndLights(scene, W, col) {
   for (const [x, z] of [[10, 10], [-10, 10], [0, -12], [-12, -6], [14, -14], [-8, 46], [8, 58]]) { const l = new THREE.PointLight(0xffa850, 22, 24, 1.7); l.position.set(x, 5, z); scene.add(l); }
 }
 
-// Clawd's friends: wander the plaza, receive gifts, and join group selfies.
+// Toasty's friends: wander the plaza, receive gifts, and join group selfies.
 function buildFriends(scene, W) {
   const colors = [P.mustard, P.emerald, 0xd8d2c8, 0xb85c7a];
   const looks = [['hat', 'elf'], ['neck', 'scarf'], ['hat', 'beanie'], ['face', 'round']];
   const names = ['Mochi', 'Bolt', 'Snowbyte', 'Jingle'];
   colors.forEach((color, i) => {
-    const c = createClawd(color); c.root.scale.setScalar(0.85);
+    const c = createToasty(color); c.root.scale.setScalar(0.85);
     setAccessory(c, looks[i][0], looks[i][1]);
     const a = i / 4 * Math.PI * 2 + 0.6; c.root.position.set(Math.cos(a) * 11, 0, Math.sin(a) * 11);
     scene.add(c.root);
@@ -564,10 +569,10 @@ function buildFriends(scene, W) {
 function buildDetails(scene, W, col) {
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
   const near = (x, z, list, d) => list.some(v => Math.hypot(v.x - x, v.z - z) < d);
-  const keepClear = [LAYOUT.tree, LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.zipStart, LAYOUT.zipEnd];
+  const keepClear = [LAYOUT.tree, LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.zipStart, LAYOUT.zipEnd, LAYOUT.bonfire, LAYOUT.stage];
 
   // Cobblestone paths from the plaza to every attraction
-  const targets = [LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.lake, LAYOUT.zipStart];
+  const targets = [LAYOUT.cafe, LAYOUT.closet, LAYOUT.booth, LAYOUT.carousel, LAYOUT.lake, LAYOUT.zipStart, LAYOUT.bonfire];
   const stones = [];
   for (const t of targets) {
     const dir = new THREE.Vector3(t.x, 0, t.z); const len = dir.length(); dir.normalize();

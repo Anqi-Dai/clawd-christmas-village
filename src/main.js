@@ -6,9 +6,10 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { P, mat, rbox, mesh, at } from './palette.js';
-import { createClawd, setAccessory, setSkates, holdItem, ACCESSORIES } from './clawd.js';
+import { createToasty, setAccessory, setSkates, holdItem, ACCESSORIES } from './toasty.js';
 import { buildWorld, LAYOUT } from './world.js';
 import { ITEMS, giftBox } from './items.js';
+import { createBand } from './band.js';
 
 // ---------- Renderer / scene ----------
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
@@ -133,13 +134,13 @@ const snow = new THREE.Points(snowGeo, snowMat);
 snow.frustumCulled = false;
 scene.add(snow);
 
-// ---------- Clawd ----------
-const clawd = createClawd();
-setAccessory(clawd, 'hat', 'beanie');
-setAccessory(clawd, 'neck', 'scarf');
-clawd.root.position.set(0, 0, 18);
-scene.add(clawd.root);
-const sack = (() => { const g = new THREE.Group(); g.add(at(mesh(new THREE.IcosahedronGeometry(0.42, 1), 0x8c1c2c), 0, 0, 0)); g.add(at(mesh(new THREE.CylinderGeometry(0.1, 0.18, 0.2, 6), P.mustard), 0, 0.4, 0)); g.position.set(0, 0.45, -0.5); g.visible = false; clawd.body.add(g); return g; })();
+// ---------- Toasty ----------
+const toasty = createToasty();
+setAccessory(toasty, 'hat', 'beanie');
+setAccessory(toasty, 'neck', 'scarf');
+toasty.root.position.set(0, 0, 18);
+scene.add(toasty.root);
+const sack = (() => { const g = new THREE.Group(); g.add(at(mesh(new THREE.IcosahedronGeometry(0.42, 1), 0x8c1c2c), 0, 0, 0)); g.add(at(mesh(new THREE.CylinderGeometry(0.1, 0.18, 0.2, 6), P.mustard), 0, 0.4, 0)); g.position.set(0, 0.45, -0.5); g.visible = false; toasty.body.add(g); return g; })();
 
 const player = { heading: Math.PI, vel: new THREE.Vector3(), y: 0, vy: 0, grounded: true, onIce: false, mode: 'walk', anim: 'idle', animT: 0, seat: null, zipU: 0, gifts: 0, photos: 0 };
 
@@ -205,16 +206,17 @@ addEventListener('resize', () => {
 // ---------- Background music ----------
 // Looping track at public/audio/bgm.mp3. Starts on the first tap/click/key (browsers block autoplay).
 // Two players crossfade over the last few seconds so the loop has no gap or hard cut.
-const MUSIC_VOL = 0.45, XFADE = 3;
+let MUSIC_VOL = 0.45; const XFADE = 3;
 const tracks = [new Audio('./audio/bgm.mp3'), new Audio('./audio/bgm.mp3')];
 tracks.forEach(t => { t.preload = 'auto'; t.volume = 0; });
 let cur = 0, musicOn = false, musicMuted = false;
-try { musicMuted = localStorage.getItem('clawd-muted') === '1'; } catch {}
+try { musicMuted = localStorage.getItem('toasty-muted') === '1'; } catch {}
 const muteBtn = document.getElementById('mute');
 const syncMute = () => { muteBtn.textContent = musicMuted ? '🔇' : '🔊'; muteBtn.title = musicMuted ? 'Unmute music' : 'Mute music'; tracks.forEach(t => t.muted = musicMuted); };
 syncMute();
 tracks[0].addEventListener('error', () => muteBtn.classList.add('hidden')); // no track
-const startMusic = () => { if (musicOn || musicMuted) return; musicOn = true; tracks[cur].currentTime = 0; tracks[cur].play().catch(() => { musicOn = false; }); };
+const band = createBand();
+const startMusic = () => { band.start(); if (musicOn || musicMuted) return; musicOn = true; tracks[cur].currentTime = 0; tracks[cur].play().catch(() => { musicOn = false; }); };
 function updateMusic() {
   if (!musicOn) return;
   const a = tracks[cur], b = tracks[1 - cur], d = a.duration;
@@ -226,7 +228,7 @@ function updateMusic() {
   if (a.ended || left <= 0.05) { a.pause(); cur = 1 - cur; }
 }
 addEventListener('pointerdown', startMusic); addEventListener('keydown', startMusic);
-muteBtn.addEventListener('pointerdown', e => { e.stopPropagation(); musicMuted = !musicMuted; syncMute(); if (!musicMuted) startMusic(); try { localStorage.setItem('clawd-muted', musicMuted ? '1' : '0'); } catch {} });
+muteBtn.addEventListener('pointerdown', e => { e.stopPropagation(); musicMuted = !musicMuted; syncMute(); if (!musicMuted) startMusic(); try { localStorage.setItem('toasty-muted', musicMuted ? '1' : '0'); } catch {} });
 addEventListener('keydown', e => { if (e.code === 'KeyM') muteBtn.dispatchEvent(new PointerEvent('pointerdown')); });
 
 // film grain texture for the overlay
@@ -269,7 +271,7 @@ function tween(dur, fn, done) { tweens.push({ t: 0, dur, fn, done }); }
 // ---------- Interactions ----------
 let nearest = null;
 function findNearest() {
-  const p = clawd.root.position; let best = null, bd = Infinity;
+  const p = toasty.root.position; let best = null, bd = Infinity;
   for (const it of W.interactables) {
     if (!it.label) continue;
     const d = Math.hypot(p.x - it.pos.x, p.z - it.pos.z);
@@ -279,24 +281,26 @@ function findNearest() {
 }
 function interact() {
   if (player.mode === 'carousel') return leaveCarousel();
+  if (player.mode === 'sit') return standUp();
+  if (player.mode === 'dance') { player.mode = 'walk'; return; }
   if (player.mode === 'booth') return exitBooth();
   if (player.mode !== 'walk' || !nearest) return;
-  ({ sack: toggleSanta, cafe: openCafe, closet: openWardrobe, booth: enterBooth, carousel: rideCarousel, zip: rideZip })[nearest.id]?.();
+  ({ sack: toggleSanta, cafe: openCafe, closet: openWardrobe, booth: enterBooth, carousel: rideCarousel, zip: rideZip, fire: sitByFire, stage: startDance })[nearest.id]?.();
 }
 
 // Santa mode
 function toggleSanta() {
-  const on = clawd.outfit.outfit !== 'santa';
-  setAccessory(clawd, 'outfit', on ? 'santa' : 'none');
-  setAccessory(clawd, 'hat', on ? 'santa' : 'beanie');
+  const on = toasty.outfit.outfit !== 'santa';
+  setAccessory(toasty, 'outfit', on ? 'santa' : 'none');
+  setAccessory(toasty, 'hat', on ? 'santa' : 'beanie');
   sack.visible = on;
-  toast(on ? '🎅 <b>Santa Clawd</b> is on duty! Walk up to a friend and ' + (IS_TOUCH ? 'tap 🎁' : 'press <b>G</b>') + ' to give a gift.' : 'Santa suit back on the hook.');
+  toast(on ? '🎅 <b>Santa Toasty</b> is on duty! Walk up to a friend and ' + (IS_TOUCH ? 'tap 🎁' : 'press <b>G</b>') + ' to give a gift.' : 'Santa suit back on the hook.');
   player.anim = 'cheer'; player.animT = 1.2;
 }
 function giveGift() {
   if (player.mode !== 'walk') return;
-  if (clawd.outfit.outfit !== 'santa') return toast('Put on the Santa suit first: grab the gift sack under the big tree (or pick it in the wardrobe).');
-  const p = clawd.root.position;
+  if (toasty.outfit.outfit !== 'santa') return toast('Put on the Santa suit first: grab the gift sack under the big tree (or pick it in the wardrobe).');
+  const p = toasty.root.position;
   const npc = W.npcs.slice().sort((a, b) => a.c.root.position.distanceTo(p) - b.c.root.position.distanceTo(p))[0];
   if (!npc || npc.c.root.position.distanceTo(p) > 5) return toast('Get closer to a friend to give a gift 🎁');
   const item = ITEMS[(player.gifts + W.npcs.indexOf(npc) * 3) % ITEMS.length];
@@ -316,7 +320,7 @@ function giveGift() {
       tween(2.6, k => { prize.position.copy(base).setY(1.4 + Math.min(k * 4, 1) * 1.6); prize.rotation.y = k * 8; }, () => { scene.remove(prize); npc.busy = false; });
       scene.remove(box);
       npc.anim = 'cheer'; npc.animUntil = clock.elapsedTime + 2.4; npc.gifts++;
-      bubble(npc.c.root, `Wow, ${item.name}! Thank you, Santa Clawd!`, 2800, 3.4);
+      bubble(npc.c.root, `Wow, ${item.name}! Thank you, Santa Toasty!`, 2800, 3.4);
       player.gifts++; updateStats();
     });
   });
@@ -330,19 +334,19 @@ const NAMES = {
   hat: { none: 'No hat', santa: 'Santa hat', beanie: 'Cozy beanie', tophat: 'Top hat', antlers: 'Antlers', elf: 'Elf hat' },
   face: { none: 'None', sunglasses: 'Sunglasses', stars: 'Star shades', visor: 'Cyber visor', round: 'Round specs' },
   neck: { none: 'None', scarf: 'Green scarf', bowtie: 'Bow tie', bell: 'Jingle bell' },
-  outfit: { none: 'Just Clawd', santa: 'Santa suit', sweater: 'Holiday sweater', tux: 'Tuxedo' },
+  outfit: { none: 'Just Toasty', santa: 'Santa suit', sweater: 'Holiday sweater', tux: 'Tuxedo' },
 };
 const SLOT_LABEL = { hat: 'Hats', face: 'Eyewear', neck: 'Neck', outfit: 'Outfits' };
 function openWardrobe() {
   player.mode = 'menu'; player.vel.set(0, 0, 0);
   const render = () => {
-    const p = openPanel(`<h2>👗 Clawd's Closet</h2><p>Mix and match. Drag to spin the camera.</p>` +
+    const p = openPanel(`<h2>👗 Toasty's Closet</h2><p>Mix and match. Drag to spin the camera.</p>` +
       Object.keys(ACCESSORIES).map(slot => `<h3>${SLOT_LABEL[slot]}</h3><div class="row">` +
-        ACCESSORIES[slot].map(n => `<button data-slot="${slot}" data-n="${n}" class="${(clawd.outfit[slot] || 'none') === n ? 'on' : ''}">${NAMES[slot][n]}</button>`).join('') + '</div>').join('') +
+        ACCESSORIES[slot].map(n => `<button data-slot="${slot}" data-n="${n}" class="${(toasty.outfit[slot] || 'none') === n ? 'on' : ''}">${NAMES[slot][n]}</button>`).join('') + '</div>').join('') +
       `<div class="actions"><button class="primary" data-done>Looking good! ✨</button></div>`);
     p.querySelectorAll('button[data-slot]').forEach(b => b.onclick = () => {
-      setAccessory(clawd, b.dataset.slot, b.dataset.n);
-      sack.visible = clawd.outfit.outfit === 'santa';
+      setAccessory(toasty, b.dataset.slot, b.dataset.n);
+      sack.visible = toasty.outfit.outfit === 'santa';
       player.anim = 'cool'; player.animT = 1.0; render();
     });
     p.querySelector('[data-done]').onclick = closePanel;
@@ -379,34 +383,59 @@ function openCafe() {
     barista.userData.waveUntil = clock.elapsedTime + 1.6;
     bubble(barista.userData.head, `${W.baristaNames[bi]}: One ${m.name}, coming right up!`, 2400, 1);
     closePanel();
-    setTimeout(() => { holdItem(clawd, treat(m.kind, m.color)); toast(`Clawd got a <b>${m.name}</b>. Yum! ☕`); player.anim = 'cheer'; player.animT = 1; }, 1100);
+    setTimeout(() => { holdItem(toasty, treat(m.kind, m.color)); toast(`Toasty got a <b>${m.name}</b>. Yum! ☕`); player.anim = 'cheer'; player.animT = 1; }, 1100);
   });
   p.querySelector('[data-done]').onclick = closePanel;
 }
 
+// Bonfire: sit on a log and toast a marshmallow
+let heldBeforeSit = null;
+function marshmallowStick() {
+  const g = new THREE.Group();
+  const stick = mesh(new THREE.CylinderGeometry(0.02, 0.025, 1.6, 5), P.wood); stick.rotation.x = Math.PI / 2; stick.position.z = 0.8; g.add(stick);
+  const mm = mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.16, 10), 0xfff4e0); mm.rotation.x = Math.PI / 2; mm.position.z = 1.55; g.add(mm);
+  g.userData.mm = mm; return g;
+}
+function sitByFire() {
+  const p = toasty.root.position;
+  const seat = W.fireSeats.slice().sort((a, b) => a.pos.distanceTo(p) - b.pos.distanceTo(p))[0];
+  player.mode = 'sit'; player.vel.set(0, 0, 0); setSkates(toasty, false);
+  toasty.root.position.copy(seat.pos); player.heading = seat.yaw; player.seatAt = clock.elapsedTime;
+  heldBeforeSit = toasty.held; holdItem(toasty, marshmallowStick());
+  toast(`Cozy! 🔥 Toasting a marshmallow… ${IS_TOUCH ? 'Tap ✋' : 'Press <b>E</b>'} to stand up.`);
+}
+function standUp() {
+  const toasted = clock.elapsedTime - player.seatAt > 6;
+  const away = new THREE.Vector3(Math.sin(player.heading), 0, Math.cos(player.heading)).multiplyScalar(-1.3);
+  toasty.root.position.add(away).setY(0); player.mode = 'walk';
+  holdItem(toasty, heldBeforeSit);
+  if (toasted) toast('Perfectly golden marshmallow. Yum! 🍡');
+}
+function startDance() { player.mode = 'dance'; player.vel.set(0, 0, 0); setSkates(toasty, false); toast(`Dance party! 🎶 ${IS_TOUCH ? 'Tap ✋' : 'Press <b>E</b>'} to stop.`); }
+
 // Merry-go-round
 function rideCarousel() {
-  const seats = W.carouselSeats; const p = clawd.root.position; const wp = new THREE.Vector3();
+  const seats = W.carouselSeats; const p = toasty.root.position; const wp = new THREE.Vector3();
   let best = seats[0], bd = Infinity;
   for (const s of seats) { s.getWorldPosition(wp); const d = wp.distanceTo(p); if (d < bd) { bd = d; best = s; } }
   player.mode = 'carousel'; player.seat = best;
-  best.add(clawd.root); clawd.root.position.set(0, 0.05, -0.15); clawd.root.rotation.set(0, 0, 0);
+  best.add(toasty.root); toasty.root.position.set(0, 0.05, -0.15); toasty.root.rotation.set(0, 0, 0);
   W.carousel.speed = 0.9;
-  setSkates(clawd, false);
+  setSkates(toasty, false);
   toast(`Wheee! ${IS_TOUCH ? 'Tap ✋' : 'Press <b>E</b>'} to hop off.`);
 }
 function leaveCarousel() {
-  const wp = new THREE.Vector3(); clawd.root.getWorldPosition(wp);
-  scene.add(clawd.root);
+  const wp = new THREE.Vector3(); toasty.root.getWorldPosition(wp);
+  scene.add(toasty.root);
   const c = LAYOUT.carousel, a = Math.atan2(wp.z - c.z, wp.x - c.x);
-  clawd.root.position.set(c.x + Math.cos(a) * 9, 0, c.z + Math.sin(a) * 9);
+  toasty.root.position.set(c.x + Math.cos(a) * 9, 0, c.z + Math.sin(a) * 9);
   player.heading = Math.atan2(Math.cos(a), Math.sin(a)); player.mode = 'walk'; W.carousel.speed = 0.45;
 }
 
 // Zip line
 function rideZip() {
   player.mode = 'zip'; player.zipU = 0.02; player.zipSpeed = 0.12;
-  setSkates(clawd, false);
+  setSkates(toasty, false);
   toast('Hold on tight! 🎿');
 }
 function updateZip(dt) {
@@ -417,18 +446,18 @@ function updateZip(dt) {
   player.zipU = Math.min(0.975, player.zipU + dt * player.zipSpeed);
   const pt = z.curve.getPoint(player.zipU), tan = z.curve.getTangent(player.zipU);
   z.trolley.position.copy(pt);
-  clawd.root.position.set(pt.x, pt.y - 0.85 - 2.06, pt.z);
+  toasty.root.position.set(pt.x, pt.y - 0.85 - 2.06, pt.z);
   player.heading = Math.atan2(z.dir.x, z.dir.z); z.trolley.rotation.y = player.heading;
   if (player.zipU >= 0.975) {
     // let go onto the landing mat, then walk down the stairs
     player.mode = 'landing';
-    const start = clawd.root.position.clone(), deck = z.endDeck.clone().add(z.stairs.clone().multiplyScalar(0.4));
+    const start = toasty.root.position.clone(), deck = z.endDeck.clone().add(z.stairs.clone().multiplyScalar(0.4));
     const foot = z.endDeck.clone().add(z.stairs.clone().multiplyScalar(1.6 + Math.ceil(z.hB / 0.4) * 0.45 + 0.8)).setY(0);
     player.anim = 'cheer'; player.animT = 0.7;
-    tween(0.35, k => clawd.root.position.lerpVectors(start, deck, k), () => {
+    tween(0.35, k => toasty.root.position.lerpVectors(start, deck, k), () => {
       tween(0.4, () => {}, () => {
         player.anim = 'walk'; player.animT = 1.5;
-        tween(1.4, k => { clawd.root.position.lerpVectors(deck, foot, k); }, () => {
+        tween(1.4, k => { toasty.root.position.lerpVectors(deck, foot, k); }, () => {
           player.mode = 'walk'; player.y = 0; player.grounded = true; player.vel.set(0, 0, 0);
         });
       });
@@ -444,16 +473,16 @@ const BOOTH_POSES = [
 ];
 const booth = { pose: 'wave', group: false };
 function enterBooth() {
-  player.mode = 'booth'; player.vel.set(0, 0, 0); setSkates(clawd, false);
-  const B = W.booth; clawd.root.position.copy(B.spot); player.heading = B.yaw; W.boothTripod.visible = false;
+  player.mode = 'booth'; player.vel.set(0, 0, 0); setSkates(toasty, false);
+  const B = W.booth; toasty.root.position.copy(B.spot); player.heading = B.yaw; W.boothTripod.visible = false;
   renderBoothPanel();
 }
 function renderBoothPanel(photo) {
   const p = openPanel(`<h2>📸 Selfie Booth</h2><p>Pick a pose, invite friends, then snap!</p>
     <h3>Pose (keys 1-6)</h3><div class="row">${BOOTH_POSES.map(b => `<button data-pose="${b.id}" class="${booth.pose === b.id ? 'on' : ''}">${b.label}</button>`).join('')}</div>
-    <h3>Who's in it</h3><div class="row"><button data-g="0" class="${!booth.group ? 'on' : ''}">Just Clawd</button><button data-g="1" class="${booth.group ? 'on' : ''}">Group with friends</button></div>
+    <h3>Who's in it</h3><div class="row"><button data-g="0" class="${!booth.group ? 'on' : ''}">Just Toasty</button><button data-g="1" class="${booth.group ? 'on' : ''}">Group with friends</button></div>
     <div class="actions"><button class="primary" data-snap>📸 Snap (Enter)</button><button class="ghost" data-exit>Leave booth</button></div>
-    ${photo ? `<img class="photo" src="${photo}" alt="Selfie"/><a class="save" href="${photo}" download="clawd-selfie-${Date.now()}.png">⬇ Save photo</a>` : ''}`);
+    ${photo ? `<img class="photo" src="${photo}" alt="Selfie"/><a class="save" href="${photo}" download="toasty-selfie-${Date.now()}.png">⬇ Save photo</a>` : ''}`);
   p.querySelectorAll('[data-pose]').forEach(b => b.onclick = () => setBoothPose(b.dataset.pose));
   p.querySelectorAll('[data-g]').forEach(b => b.onclick = () => { booth.group = b.dataset.g === '1'; arrangeGroup(); renderBoothPanel(booth.lastPhoto); });
   p.querySelector('[data-snap]').onclick = snapPhoto;
@@ -475,7 +504,7 @@ function exitBooth() {
   booth.group = false; arrangeGroup(); W.boothTripod.visible = true;
   $('panel').classList.add('hidden');
   player.mode = 'walk';
-  clawd.root.position.add(new THREE.Vector3(0, 0, 4.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), W.booth.yaw));
+  toasty.root.position.add(new THREE.Vector3(0, 0, 4.5).applyAxisAngle(new THREE.Vector3(0, 1, 0), W.booth.yaw));
 }
 let snapping = false;
 function snapPhoto() {
@@ -495,7 +524,7 @@ function snapPhoto() {
     booth.lastPhoto = shot; player.photos++; updateStats(); snapping = false;
     renderBoothPanel(shot);
     // auto-save
-    const a = document.createElement('a'); a.href = shot; a.download = `clawd-selfie-${player.photos}.png`; a.click();
+    const a = document.createElement('a'); a.href = shot; a.download = `toasty-selfie-${player.photos}.png`; a.click();
   }, 700);
 }
 function composePolaroid(src) {
@@ -506,7 +535,7 @@ function composePolaroid(src) {
   const g = c.getContext('2d'); g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, cw, ch);
   g.drawImage(src, (w - sw) / 2, (h - sh) / 2, sw, sh, 40, 40, pw, ph);
   g.fillStyle = '#9b1b30'; g.font = 'bold 44px "Trebuchet MS", sans-serif'; g.textAlign = 'center';
-  g.fillText(booth.group ? 'Clawd & friends · Merry Clawdmas!' : 'Clawd · Merry Clawdmas!', cw / 2, ch - 70);
+  g.fillText(booth.group ? 'Toasty & friends · Merry Toastymas!' : 'Toasty · Merry Toastymas!', cw / 2, ch - 70);
   g.fillStyle = '#1f7a55'; g.font = '26px "Trebuchet MS", sans-serif';
   g.fillText(new Date().toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }), cw / 2, ch - 30);
   return c.toDataURL('image/png');
@@ -526,9 +555,9 @@ function movePlayer(dt) {
   if (dir.lengthSq()) dir.normalize();
   else if (jm > 0.15) dir.addScaledVector(fwd, -joy.y).addScaledVector(right, joy.x).divideScalar(Math.max(1, jm)).multiplyScalar(Math.min(1, jm * 1.2));
   const run = keys.has('ShiftLeft') || keys.has('ShiftRight') || jm > 0.92;
-  const p = clawd.root.position;
+  const p = toasty.root.position;
   const L = LAYOUT.lake; player.onIce = Math.hypot(p.x - L.x, p.z - L.z) < LAYOUT.lakeR - 0.3 && player.grounded;
-  setSkates(clawd, Math.hypot(p.x - L.x, p.z - L.z) < LAYOUT.lakeR - 0.3);
+  setSkates(toasty, Math.hypot(p.x - L.x, p.z - L.z) < LAYOUT.lakeR - 0.3);
   if (player.onIce) {
     player.vel.addScaledVector(dir, dt * (run ? 16 : 11));
     player.vel.multiplyScalar(Math.pow(0.55, dt));
@@ -569,8 +598,8 @@ function updateNPCs(t, dt) {
         const a = Math.random() * Math.PI * 2, rr = 9 + Math.random() * 6;
         n.target.set(Math.cos(a) * rr, 0, Math.sin(a) * rr); n.wait = 2 + Math.random() * 4;
       }
-      // wave at Clawd when close
-      if (r.position.distanceTo(clawd.root.position) < 4) { r.rotation.y = Math.atan2(clawd.root.position.x - r.position.x, clawd.root.position.z - r.position.z); n.c.pose('wave', t); }
+      // wave at Toasty when close
+      if (r.position.distanceTo(toasty.root.position) < 4) { r.rotation.y = Math.atan2(toasty.root.position.x - r.position.x, toasty.root.position.z - r.position.z); n.c.pose('wave', t); }
     } else {
       d.normalize(); r.position.addScaledVector(d, dt * 2.5);
       for (const c of W.colliders) { const dx = r.position.x - c.x, dz = r.position.z - c.z, dd = Math.hypot(dx, dz), rad = c.r + 0.4; if (dd < rad && dd > 1e-4) { r.position.x = c.x + dx / dd * rad; r.position.z = c.z + dz / dd * rad; } }
@@ -598,7 +627,7 @@ function updateCamera(dt) {
     camera.position.lerp(W.booth.camPos, 1 - Math.pow(0.002, dt));
     camera.lookAt(W.booth.look); return;
   }
-  const wp = new THREE.Vector3(); clawd.root.getWorldPosition(wp);
+  const wp = new THREE.Vector3(); toasty.root.getWorldPosition(wp);
   if (player.mode === 'menu') { let d = (player.heading + 0.35) - camYaw; d = Math.atan2(Math.sin(d), Math.cos(d)); camYaw += d * Math.min(1, dt * 3); }
   const dist = player.mode === 'menu' ? 6 : player.mode === 'zip' ? 12 : player.mode === 'carousel' ? 14 : camDist;
   camTarget.lerp(wp.clone().add(new THREE.Vector3(player.mode === 'menu' ? 0 : 0, 1.6, 0)), 1 - Math.pow(0.0001, dt));
@@ -615,26 +644,41 @@ function loop() {
   for (const f of W.animated) f(t, dt);
   for (let i = tweens.length - 1; i >= 0; i--) { const tw = tweens[i]; tw.t += dt; const k = Math.min(1, tw.t / tw.dur); tw.fn(k); if (k >= 1) { tweens.splice(i, 1); tw.done?.(); } }
   updateTwinkles(dt);
+  { // live band: louder as Toasty gets closer, panned by where the stage is on screen
+    const sp = LAYOUT.stage, d = Math.hypot(toasty.root.position.x - sp.x, toasty.root.position.z - sp.z);
+    const level = Math.pow(THREE.MathUtils.clamp(1 - (d - 6) / 55, 0, 1), 1.7);
+    const right = new THREE.Vector3(Math.cos(camYaw), 0, -Math.sin(camYaw)), to = new THREE.Vector3(sp.x - camera.position.x, 0, sp.z - camera.position.z).normalize();
+    if (band.playing) band.update(level, right.dot(to), musicMuted);
+    W.band.beat = band.beat();
+    MUSIC_VOL = 0.45 * (1 - 0.92 * level); // the background track steps aside near the stage
+  }
   updateMusic();
 
   let speed = 0;
+  if (player.mode === 'dance' && (['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].some(k => keys.has(k)) || Math.hypot(joy.x, joy.y) > 0.3)) player.mode = 'walk';
   if (player.mode === 'walk') speed = movePlayer(dt);
   else if (player.mode === 'zip') updateZip(dt);
-  if (player.mode !== 'carousel') clawd.root.rotation.y = player.heading;
+  if (player.mode !== 'carousel') toasty.root.rotation.y = player.heading;
 
   // animation choice
   player.animT -= dt;
   let anim = 'idle', amt = 1;
-  if (player.mode === 'carousel') anim = 'sit';
+  if (player.mode === 'carousel' || player.mode === 'sit') anim = 'sit';
+  else if (player.mode === 'dance') anim = 'dance';
   else if (player.mode === 'zip') anim = 'zip';
   else if (player.mode === 'booth') anim = booth.pose;
   else if (player.animT > 0) anim = player.anim;
   else if (player.mode === 'menu') anim = 'idle';
   else if (player.onIce && (speed > 0.6)) anim = 'skate';
   else if (speed > 0.3) { anim = speed > 7 ? 'run' : 'walk'; amt = Math.min(1, speed / 5); }
-  clawd.pose(anim, t, amt);
-  if (clawd.held && (anim === 'idle' || anim === 'walk' || anim === 'run')) { clawd.arms[1].shoulder.rotation.set(-0.7, 0, 0.1); clawd.arms[1].elbow.rotation.x = -1.1; }
-  const scarf = clawd.slots.neck.children[0]?.userData.tail; if (scarf) scarf.rotation.x = Math.min(1.3, speed * 0.12 + (player.mode === 'zip' ? 1.2 : 0)) + Math.sin(t * 8) * 0.05 * (speed > 1 ? 1 : 0);
+  toasty.pose(anim, anim === 'dance' ? (W.band.beat ?? t * 2) : t, amt);
+  if (player.mode === 'sit' && toasty.held) { // hold the marshmallow out over the fire; it browns over time
+    toasty.arms[1].shoulder.rotation.set(-1.15, 0, 0.05); toasty.arms[1].elbow.rotation.x = -0.15;
+    const k = Math.min(1, (t - player.seatAt) / 6), mm = toasty.held.userData.mm;
+    if (mm) mm.material = mat(new THREE.Color(0xfff4e0).lerp(new THREE.Color(0xc98a3a), k).getHex());
+  }
+  if (toasty.held && (anim === 'idle' || anim === 'walk' || anim === 'run')) { toasty.arms[1].shoulder.rotation.set(-0.7, 0, 0.1); toasty.arms[1].elbow.rotation.x = -1.1; }
+  const scarf = toasty.slots.neck.children[0]?.userData.tail; if (scarf) scarf.rotation.x = Math.min(1.3, speed * 0.12 + (player.mode === 'zip' ? 1.2 : 0)) + Math.sin(t * 8) * 0.05 * (speed > 1 ? 1 : 0);
 
   updateNPCs(t, dt);
 
@@ -642,7 +686,9 @@ function loop() {
   nearest = player.mode === 'walk' ? findNearest() : null;
   const pr = $('prompt');
   const promptText = player.mode === 'carousel' ? (IS_TOUCH ? '✋ Tap to hop off' : '<kbd>E</kbd>Hop off the merry-go-round')
-    : nearest ? `${IS_TOUCH ? '✋ Tap: ' : '<kbd>E</kbd>'}${nearest.id === 'sack' && clawd.outfit.outfit === 'santa' ? 'Take off the Santa suit' : nearest.label}`
+    : player.mode === 'sit' ? (IS_TOUCH ? '✋ Tap to stand up' : '<kbd>E</kbd>Stand up')
+    : player.mode === 'dance' ? (IS_TOUCH ? '✋ Tap to stop dancing' : '<kbd>E</kbd>Stop dancing')
+    : nearest ? `${IS_TOUCH ? '✋ Tap: ' : '<kbd>E</kbd>'}${nearest.id === 'sack' && toasty.outfit.outfit === 'santa' ? 'Take off the Santa suit' : nearest.label}`
     : player.onIce ? '⛸ Skating! Glide with WASD' : '';
   pr.innerHTML = promptText; pr.classList.toggle('hidden', !promptText);
 
@@ -650,7 +696,7 @@ function loop() {
 
   updateCamera(dt);
   // shadow camera follows the player
-  const wp = new THREE.Vector3(); clawd.root.getWorldPosition(wp);
+  const wp = new THREE.Vector3(); toasty.root.getWorldPosition(wp);
   moonLight.target.position.set(wp.x, 0, wp.z); moonLight.position.set(wp.x - 30, 50, wp.z - 20);
   renderFrame();
   updateBubbles();
@@ -661,6 +707,6 @@ camYaw = Math.PI * 0.0; // look toward the tree from the start
 camera.position.set(0, 6, 30);
 camTarget.set(0, 1.6, 18);
 $('loading').style.opacity = 0; setTimeout(() => $('loading').remove(), 700);
-toast(IS_TOUCH ? 'Welcome, Clawd! 🎄 Move with the stick, drag to look, pinch to zoom. Tap ✋ to do things.' : 'Welcome to the village, Clawd! 🎄 Explore with <b>WASD</b>. Glowing signs mean things to do.', 5000);
-window.__game = { clawd, player, W, setAccessory, scene, camera, renderer, interact, toggleSanta, giveGift, enterBooth, snapPhoto, rideCarousel, rideZip, openWardrobe, setCam: (y, p, d) => { camYaw = y; camPitch = p; camDist = d; } };
+toast(IS_TOUCH ? 'Welcome, Toasty! 🎄 Move with the stick, drag to look, pinch to zoom. Tap ✋ to do things.' : 'Welcome to the village, Toasty! 🎄 Explore with <b>WASD</b>. Glowing signs mean things to do.', 5000);
+window.__game = { toasty, player, W, setAccessory, scene, camera, renderer, interact, toggleSanta, giveGift, enterBooth, snapPhoto, rideCarousel, rideZip, openWardrobe, setCam: (y, p, d) => { camYaw = y; camPitch = p; camDist = d; } };
 loop();

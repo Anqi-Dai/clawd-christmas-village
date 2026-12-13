@@ -3,7 +3,7 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 
 export const P = {
   rust: 0xb7472a,
-  clawd: 0xc96a3f,
+  toasty: 0xc96a3f,
   emerald: 0x1f7a55,
   emeraldDark: 0x14523a,
   mustard: 0xd9a425,
