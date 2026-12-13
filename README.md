@@ -49,3 +49,11 @@ Low-poly with chamfered, higher-facet shapes. Palette: rust, emerald, mustard, c
 - `src/palette.js`: palette and geometry helpers
 
 
+
+## Music
+
+`public/audio/bgm.mp3` is the background track (Angel's Suno song). It starts on the first click, tap or key press, crossfades over 3 seconds at the loop point, and the 🔊 button (or M) mutes it.
+
+## Phone controls
+
+Left stick moves (push all the way to run), drag the scene to look, pinch to zoom. Buttons: ✋ interact, ⤒ jump (snaps a photo in the booth), 🎁 gift, 👗 wardrobe. Tapping the prompt also interacts.

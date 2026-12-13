@@ -156,17 +156,30 @@ addEventListener('resize', () => {
 });
 
 // ---------- Background music ----------
-// Drop a looping track at public/audio/bgm.mp3. It starts on the first tap/click/key (browsers block autoplay).
-const music = new Audio('./audio/bgm.mp3');
-music.loop = true; music.volume = 0.45; music.preload = 'auto';
-let musicMuted = false; try { musicMuted = localStorage.getItem('clawd-muted') === '1'; } catch {}
+// Looping track at public/audio/bgm.mp3. Starts on the first tap/click/key (browsers block autoplay).
+// Two players crossfade over the last few seconds so the loop has no gap or hard cut.
+const MUSIC_VOL = 0.45, XFADE = 3;
+const tracks = [new Audio('./audio/bgm.mp3'), new Audio('./audio/bgm.mp3')];
+tracks.forEach(t => { t.preload = 'auto'; t.volume = 0; });
+let cur = 0, musicOn = false, musicMuted = false;
+try { musicMuted = localStorage.getItem('clawd-muted') === '1'; } catch {}
 const muteBtn = document.getElementById('mute');
-const syncMute = () => { muteBtn.textContent = musicMuted ? '🔇' : '🔊'; muteBtn.title = musicMuted ? 'Unmute music' : 'Mute music'; music.muted = musicMuted; };
+const syncMute = () => { muteBtn.textContent = musicMuted ? '🔇' : '🔊'; muteBtn.title = musicMuted ? 'Unmute music' : 'Mute music'; tracks.forEach(t => t.muted = musicMuted); };
 syncMute();
-music.addEventListener('error', () => muteBtn.classList.add('hidden')); // no track yet
-const startMusic = () => { if (!musicMuted && music.paused) music.play().catch(() => {}); };
+tracks[0].addEventListener('error', () => muteBtn.classList.add('hidden')); // no track
+const startMusic = () => { if (musicOn || musicMuted) return; musicOn = true; tracks[cur].currentTime = 0; tracks[cur].play().catch(() => { musicOn = false; }); };
+function updateMusic() {
+  if (!musicOn) return;
+  const a = tracks[cur], b = tracks[1 - cur], d = a.duration;
+  if (!d || !isFinite(d)) { a.volume = MUSIC_VOL; return; }
+  const left = d - a.currentTime;
+  a.volume = MUSIC_VOL * Math.min(1, a.currentTime / 1.5, left / XFADE); // gentle fade in/out
+  if (left <= XFADE && b.paused) { b.currentTime = 0; b.volume = 0; b.play().catch(() => {}); }
+  if (!b.paused) b.volume = MUSIC_VOL * Math.min(1, b.currentTime / XFADE);
+  if (a.ended || left <= 0.05) { a.pause(); cur = 1 - cur; }
+}
 addEventListener('pointerdown', startMusic); addEventListener('keydown', startMusic);
-muteBtn.addEventListener('pointerdown', e => { e.stopPropagation(); musicMuted = !musicMuted; syncMute(); if (!musicMuted) music.play().catch(() => {}); try { localStorage.setItem('clawd-muted', musicMuted ? '1' : '0'); } catch {} });
+muteBtn.addEventListener('pointerdown', e => { e.stopPropagation(); musicMuted = !musicMuted; syncMute(); if (!musicMuted) startMusic(); try { localStorage.setItem('clawd-muted', musicMuted ? '1' : '0'); } catch {} });
 addEventListener('keydown', e => { if (e.code === 'KeyM') muteBtn.dispatchEvent(new PointerEvent('pointerdown')); });
 
 // ---------- UI helpers ----------
@@ -538,6 +551,7 @@ function loop() {
   for (const f of W.animated) f(t, dt);
   for (let i = tweens.length - 1; i >= 0; i--) { const tw = tweens[i]; tw.t += dt; const k = Math.min(1, tw.t / tw.dur); tw.fn(k); if (k >= 1) { tweens.splice(i, 1); tw.done?.(); } }
   updateTwinkles(dt);
+  updateMusic();
 
   let speed = 0;
   if (player.mode === 'walk') speed = movePlayer(dt);
